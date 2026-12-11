@@ -103,7 +103,7 @@ export class Input extends ValueControl<string> {
   readonly placeholder = input('');
   readonly hint = input('');
   readonly error = input('');
-  readonly type = input<'text' | 'email' | 'password' | 'search' | 'url' | 'number' | 'tel'>('text');
+  readonly type = input<'text' | 'email' | 'password' | 'search' | 'url' | 'number' | 'tel' | 'date'>('text');
   readonly name = input('');
   readonly icon = input<IconName>();
   readonly autocomplete = input<string>('off');

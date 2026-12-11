@@ -216,7 +216,7 @@ export class Audit {
   private readonly api = inject(Api);
   protected readonly page = signal(0); protected readonly action = signal(''); protected readonly entityType = signal('');
   protected readonly cols: GridCol[] = [
-    { key: 'at', label: 'When', kind: 'date' }, { key: 'actorName', label: 'Actor' }, { key: 'actorRole', label: 'Role' }, { key: 'action', label: 'Action', kind: 'mono' },
+    { key: 'at', label: 'When', kind: 'datetime' }, { key: 'actorName', label: 'Actor' }, { key: 'actorRole', label: 'Role' }, { key: 'action', label: 'Action', kind: 'mono' },
     { key: 'entityType', label: 'Entity' }, { key: 'entityId', label: 'Id', kind: 'mono' }, { key: 'outcome', label: 'Outcome', kind: 'badge' },
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/audit', { action: this.action(), entityType: this.entityType(), page: this.page() }));

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
+import { Observable, catchError, defer, finalize, firstValueFrom, from, map, of, retry, shareReplay, tap, throwError, timer } from 'rxjs';
 
 export type Role = 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE';
 
@@ -41,13 +41,23 @@ export class Auth {
     return new Promise((resolve) => this.refresh$().subscribe({ next: () => resolve(), error: () => resolve(), complete: () => resolve() }));
   }
 
+  /**
+   * One refresh at a time per browser, across tabs: rotation invalidates the old cookie, so two tabs refreshing at once
+   * would present the same token twice. Transient failures (network, 5xx) are retried once; only a 401 ends the session.
+   * Nothing here ever calls logout: that is reachable only from the Sign out button.
+   */
   refresh$(): Observable<boolean> {
     if (this.refreshing$) return this.refreshing$;
-    this.refreshing$ = this.http.post<SessionResponse>('/api/v1/auth/refresh', {}, { withCredentials: true }).pipe(
-      tap((r) => this.apply(r)), map(() => true),
-      catchError(() => { this.clear(); return of(false); }),
+    this.refreshing$ = defer(() => from(withRefreshLock(() => firstValueFrom(this.refreshOnce$())))).pipe(
       finalize(() => { this.refreshing$ = null; }), shareReplay(1));
     return this.refreshing$;
+  }
+
+  private refreshOnce$(): Observable<boolean> {
+    return this.http.post<SessionResponse>('/api/v1/auth/refresh', {}, { withCredentials: true }).pipe(
+      retry({ count: 1, delay: (e) => (isTransient(e) ? timer(400) : throwError(() => e)) }),
+      tap((r) => this.apply(r)), map(() => true),
+      catchError((e) => { if (!isTransient(e)) this.clear(); return of(false); }));
   }
 
   switchRole(role: Role): Observable<SessionResponse> {
@@ -64,4 +74,17 @@ export class Auth {
   private clear(): void {
     this.token.set(null); this.role.set(null); this.roles.set([]); this.user.set(null); this.epoch.update((e) => e + 1);
   }
+}
+
+/** Network failure (status 0) or a server error: worth one retry, and not proof that the session is invalid. */
+export const isTransient = (e: unknown): boolean => { const st = (e as { status?: number })?.status; return st === 0 || (typeof st === 'number' && st >= 500); };
+
+let chain: Promise<void> = Promise.resolve();
+/** Serialises refresh across tabs with the Web Locks API where available. */
+export function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (locks) return locks.request('klx-refresh', fn) as Promise<T>;
+  const run = chain.then(fn, fn);   // same-tab fallback
+  chain = run.then(() => undefined, () => undefined);
+  return run;
 }

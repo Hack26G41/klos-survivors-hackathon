@@ -117,7 +117,7 @@ export class ToastService {
   imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol class="host" aria-live="polite" [attr.aria-label]="tr('ui.notifications')">
+    <ol #host class="host" popover="manual" aria-live="polite" [attr.aria-label]="tr('ui.notifications')">
       @for (t of svc.toasts(); track t.id) {
         <li class="toast" [attr.data-tone]="t.tone">
           <ui-icon class="ic" [name]="icon(t.tone)" [size]="18" />
@@ -136,7 +136,7 @@ export class ToastService {
     </ol>
   `,
   styles: `
-    .host { position: fixed; z-index: 1000; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+    .host { position: fixed; z-index: 1000; inset: auto; overflow: visible; border: 0; background: transparent; color: inherit; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
       display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; width: min(380px, calc(100vw - 32px)); }
     .toast { --c: var(--brand-text); display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 12px 14px;
       background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 12px;
@@ -156,6 +156,16 @@ export class ToastService {
 })
 export class ToastHost {
   protected readonly svc = inject(ToastService);
+  private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
+  constructor() {
+    // Modals use the browser top layer, which no z-index can beat. Re-showing this popover after every change puts it
+    // above any open dialog, so errors raised from inside a modal stay visible.
+    effect(() => {
+      const n = this.svc.toasts().length;
+      const el = this.host().nativeElement as HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
+      try { el.hidePopover?.(); if (n > 0) el.showPopover?.(); } catch { /* popover unsupported or already in state */ }
+    });
+  }
   protected readonly tr = inject(I18n).t;
   protected icon(t: ToastTone): IconName {
     return t === 'success' ? 'checkCircle' : t === 'danger' ? 'x' : t === 'warning' ? 'alert' : 'info';
@@ -184,7 +194,7 @@ export interface TableColumn<T = Record<string, unknown>> {
         <thead>
           <tr>
             @for (c of columns(); track c.key) {
-              <th scope="col" [class.end]="c.align === 'end'" [style.width]="c.width"
+              <th scope="col" [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'" [style.width]="c.width"
                 [attr.aria-sort]="sortKey() === c.key ? (sortDir() === 1 ? 'ascending' : 'descending') : null">
                 @if (c.sortable) {
                   <button type="button" class="sort" (click)="sortBy(c.key)">
@@ -201,7 +211,7 @@ export interface TableColumn<T = Record<string, unknown>> {
           @for (r of sorted(); track $index) {
             <tr [class.clickable]="clickable()">
               @for (c of columns(); track c.key) {
-                <td [class.end]="c.align === 'end'">
+                <td [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'">
                   @if (cellTpl()) {
                     <ng-container *ngTemplateOutlet="cellTpl()!; context: { $implicit: r, key: c.key, value: r[c.key] }" />
                   } @else { {{ r[c.key] }} }
@@ -225,6 +235,10 @@ export interface TableColumn<T = Record<string, unknown>> {
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr { transition: background-color var(--t-fast) var(--ease); }
     tbody tr:hover { background: var(--brand-softer); }
+    /* Actions stay visible when the table scrolls sideways on narrow screens. */
+    .sticky { position: sticky; right: 0; background: var(--paper); box-shadow: -8px 0 8px -8px rgba(0,0,0,.18); white-space: nowrap; }
+    tbody tr:hover .sticky { background: var(--brand-softer); }
+    @media (max-width: 1280px) { th, td { padding-left: 10px; padding-right: 10px; } table { font-size: 14px; } }
     .end { text-align: right; font-variant-numeric: tabular-nums; }
     .sort { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0;
       font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }

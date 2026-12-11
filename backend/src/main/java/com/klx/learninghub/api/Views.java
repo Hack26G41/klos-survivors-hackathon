@@ -22,7 +22,7 @@ public final class Views {
     public static Map<String, Object> course(Course c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", c.courseId()); m.put("provider", c.provider()); m.put("providerContentId", c.contentId()); m.put("title", c.title());
-        m.put("category", c.category()); m.put("durationHours", c.hours()); m.put("costEur", c.cost()); m.put("active", c.active());
+        m.put("category", c.category()); m.put("durationHours", c.hours()); m.put("costEur", c.cost()); m.put("active", c.active()); m.put("suspended", c.suspended());
         m.put("url", c.url()); m.put("free", c.cost() != null && c.cost().signum() == 0); m.put("version", c.version());
         return m;
     }
@@ -66,6 +66,8 @@ public final class Views {
         m.put("id", c.certId()); m.put("employeeId", c.employeeId()); m.put("employeeName", e == null ? null : e.name()); m.put("name", c.name()); m.put("issuer", c.issuer());
         m.put("obtainedDate", c.obtained()); m.put("expirationDate", c.expires()); m.put("roleRelevant", c.relevant()); m.put("validationState", c.state());
         m.put("evidenceReference", c.evidence()); m.put("validatedAt", c.validatedAt()); m.put("renewsCertificationId", c.renews());
+        boolean expired = c.expires() != null && c.expires().isBefore(s.config.referenceDate());
+        m.put("expired", expired); m.put("validity", expired ? "EXPIRED" : "VALID");
         return m;
     }
 }

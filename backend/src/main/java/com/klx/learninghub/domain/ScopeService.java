@@ -29,6 +29,14 @@ public class ScopeService {
         };
     }
 
+    /** Visible people who are active at the reference date. Dashboards, lists defaults and the assistant all count this set. */
+    public Set<UUID> activeVisible(Caller c) {
+        Snapshot s = data.get(); java.time.LocalDate ref = s.config.referenceDate();
+        Set<UUID> out = new LinkedHashSet<>();
+        for (UUID id : visible(c)) { Emp e = s.emp(id); if (e != null && e.active(ref)) out.add(id); }
+        return out;
+    }
+
     public boolean canSee(Caller c, UUID employeeId) {
         return switch (c.role()) {
             case "EMPLOYEE" -> c.employeeId().equals(employeeId);

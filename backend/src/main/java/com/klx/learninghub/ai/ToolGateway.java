@@ -55,12 +55,17 @@ public class ToolGateway {
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("status", st == null ? "NOT_APPLICABLE" : st.status());
             d.put("compliant", st == null ? 0 : st.compliant()); d.put("atRisk", st == null ? 0 : st.atRisk()); d.put("nonCompliant", st == null ? 0 : st.nonCompliant());
-            return ok(x, d, "Your overall status is " + d.get("status") + " with " + d.get("compliant") + " compliant, " + d.get("atRisk") + " at risk and " + d.get("nonCompliant") + " non-compliant obligations.", List.of("employee:" + x.c().employeeId()));
+            return ok(x, d, "Your overall status is " + Text.label((String) d.get("status")) + ": " + Text.counts(Map.of("COMPLIANT", (Number) d.get("compliant"), "AT_RISK", (Number) d.get("atRisk"), "NON_COMPLIANT", (Number) d.get("nonCompliant"))) + " obligations.", List.of("employee:" + x.c().employeeId()));
         });
         reg("get_my_pending_training", "Own incomplete mandatory training.", List.of("EMPLOYEE"), x -> {
             List<String> ev = new ArrayList<>();
-            var l = obls(x, o -> o.kind().equals("TRAINING") && !"COMPLETED".equals(o.trainingStatus()), BY_DEADLINE, x.limit(), ev);
-            return ok(x, l, l.isEmpty() ? "You have no pending mandatory training." : "You have pending mandatory training; the first is \"" + l.get(0).get("title") + "\" due " + l.get(0).get("deadline") + " (" + l.get(0).get("compliance") + ").", ev);
+            var all = obls(x, o -> o.kind().equals("TRAINING") && !"COMPLETED".equals(o.trainingStatus()), BY_DEADLINE, 50, ev);
+            int shown = Math.min(all.size(), x.limit());
+            if (all.isEmpty()) return ok(x, all, "You have no pending mandatory training.", ev);
+            List<String> items = new ArrayList<>();
+            for (int i = 0; i < shown; i++) { var o = all.get(i); items.add("\"" + o.get("title") + "\" (due " + o.get("deadline") + ", " + Text.label(String.valueOf(o.get("compliance"))) + ")"); }
+            String more = Text.more(all.size(), shown);
+            return ok(x, all, "You have " + Text.plural(all.size(), "pending mandatory training", "pending mandatory trainings") + ": " + String.join("; ", items) + (more.isEmpty() ? "." : "; " + more.strip() + "."), ev);
         });
         reg("get_my_next_deadline", "Own next dated pending obligation.", List.of("EMPLOYEE"), x -> {
             LocalDate ref = x.s().config.referenceDate(); List<String> ev = new ArrayList<>();
@@ -75,7 +80,7 @@ public class ToolGateway {
         reg("get_my_compliance", "Own official compliance.", List.of("EMPLOYEE"), x -> {
             List<String> ev = new ArrayList<>(); EmpStatus st = x.cr().byEmployee().get(x.c().employeeId());
             var l = obls(x, o -> true, BY_DEADLINE, x.limit(), ev);
-            return ok(x, Map.of("status", st == null ? "NOT_APPLICABLE" : st.status(), "obligations", l), "Your official compliance status is " + (st == null ? "NOT_APPLICABLE" : st.status()) + ".", ev);
+            return ok(x, Map.of("status", st == null ? "NOT_APPLICABLE" : st.status(), "obligations", l), "Your official compliance status is " + Text.label(st == null ? "NOT_APPLICABLE" : st.status()) + (st == null ? "." : " (" + Text.counts(Map.of("COMPLIANT", st.compliant(), "AT_RISK", st.atRisk(), "NON_COMPLIANT", st.nonCompliant())) + " obligations)."), ev);
         });
         reg("get_my_certifications", "Own certification records.", List.of("EMPLOYEE"), x -> {
             var l = x.s().certs.stream().filter(k -> k.employeeId().equals(x.c().employeeId())).limit(x.limit()).map(k -> Views.cert(k, x.s())).toList();
@@ -91,19 +96,20 @@ public class ToolGateway {
         });
         reg("get_team_compliance", "Direct-report compliance.", List.of("MANAGER"), x -> {
             Map<String, Long> counts = new TreeMap<>(); for (UUID id : x.vis()) { EmpStatus st = x.cr().byEmployee().get(id); if (st != null) counts.merge(st.status(), 1L, Long::sum); }
-            return ok(x, counts, "Your " + x.vis().size() + " direct report(s) by employee status: " + counts + ".", List.of("team:" + x.c().employeeId()));
+            return ok(x, counts, "Your team has " + Text.plural(x.vis().size(), "active direct report", "active direct reports") + ": " + Text.counts(counts) + ".", List.of("team:" + x.c().employeeId()));
         });
         reg("get_team_at_risk_employees", "Direct reports with At Risk employee status.", List.of("MANAGER"), x -> teamByStatus(x, ComplianceEngine.AT_RISK));
         reg("get_team_non_compliant_employees", "Direct reports with Non-Compliant employee status.", List.of("MANAGER"), x -> teamByStatus(x, ComplianceEngine.NON_COMPLIANT));
         reg("get_team_upcoming_deadlines", "Direct-report upcoming deadlines.", List.of("MANAGER"), x -> {
             LocalDate ref = x.s().config.referenceDate(); List<String> ev = new ArrayList<>();
             var l = obls(x, o -> !"COMPLETED".equals(o.trainingStatus()) && o.deadline() != null && !o.deadline().isBefore(ref), BY_DEADLINE, x.limit(), ev);
-            return ok(x, l, "There are " + l.size() + " upcoming deadline(s) for your team.", ev);
+            List<String> parts = l.stream().limit(5).map(o -> o.get("employeeName") + ": \"" + o.get("title") + "\" due " + o.get("deadline")).toList();
+            return ok(x, l, l.isEmpty() ? "Your team has no upcoming deadlines." : "Your team has " + Text.plural(l.size(), "upcoming deadline", "upcoming deadlines") + ": " + String.join("; ", parts) + (Text.more(l.size(), parts.size()).isEmpty() ? "." : "; " + Text.more(l.size(), parts.size()).strip() + "."), ev);
         });
         reg("get_company_compliance", "Company compliance as of configured reference date.", List.of("TRAINING"), x -> {
             var k = kpis.compute(x.vis(), new KpiService.Filter(null, null, null, null));
             @SuppressWarnings("unchecked") var comp = (Map<String, Object>) k.get("compliance");
-            return ok(x, comp, "Company employee compliance rate is " + ((Map<?, ?>) comp.get("employeeRate")).get("display") + "% and obligation compliance rate " + ((Map<?, ?>) comp.get("obligationRate")).get("display") + "%.", List.of("kpi:rev" + x.s().config.revision()));
+            return ok(x, comp, "Company employee compliance rate (compliant including at risk) is " + ((Map<?, ?>) comp.get("employeeRate")).get("display") + "% and the obligation rate " + ((Map<?, ?>) comp.get("obligationRate")).get("display") + "%.", List.of("kpi:rev" + x.s().config.revision()));
         });
         reg("get_compliance_by_business_unit", "Company compliance by current primary BU and Unknown.", List.of("TRAINING"), x -> {
             var k = kpis.compute(x.vis(), new KpiService.Filter(null, null, null, null));
@@ -120,12 +126,12 @@ public class ToolGateway {
         reg("get_training_request_statistics", "Authorized request and implementation metrics.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> Map.of("trainingRequests", k.get("trainingRequests"), "approvedRequests", k.get("approvedRequests"), "implementedTrainings", k.get("implementedTrainings"), "implementationRate", k.get("implementationRate"))));
         reg("search_training_catalogue", "Search active authorized catalogue.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
             String q = x.str("query") == null ? "" : x.str("query").toLowerCase();
-            var l = x.s().courses.values().stream().filter(c -> c.active() && (q.isEmpty() || String.valueOf(c.title()).toLowerCase().contains(q) || String.valueOf(c.category()).toLowerCase().contains(q))).limit(x.limit()).map(Views::course).toList();
+            var l = x.s().courses.values().stream().filter(c -> c.orderable() && (q.isEmpty() || String.valueOf(c.title()).toLowerCase().contains(q) || String.valueOf(c.category()).toLowerCase().contains(q))).limit(x.limit()).map(Views::course).toList();
             return ok(x, l, "Found " + l.size() + " matching active course(s).", l.stream().map(m -> "course:" + m.get("id")).toList());
         });
         reg("get_course_details", "Read one authorized active course.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
             Course c = x.str("courseId") == null ? null : x.s().courses.get(x.str("courseId"));
-            if (c == null || !c.active()) throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "RESOURCE_NOT_VISIBLE", "Course not visible");
+            if (c == null || !c.orderable()) throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "RESOURCE_NOT_VISIBLE", "Course not visible");
             return ok(x, Views.course(c), "Course " + c.courseId() + ": " + c.title() + ".", List.of("course:" + c.courseId()));
         });
         reg("get_ifcam_change_summary", "Read latest or supplied synchronization summary.", List.of("TRAINING"), x -> {
@@ -156,10 +162,32 @@ public class ToolGateway {
         });
     }
 
+    /** Direct reports with the given employee status, each with their overdue obligations. The count is the true total, not the page size. */
     private ToolResult teamByStatus(Ctx x, String status) {
-        List<Map<String, Object>> l = new ArrayList<>(); List<String> ev = new ArrayList<>();
-        for (UUID id : x.vis()) { EmpStatus st = x.cr().byEmployee().get(id); if (st != null && st.status().equals(status)) { l.add(Views.emp(x.s().emp(id), st)); ev.add("employee:" + id); } if (l.size() >= x.limit()) break; }
-        return ok(x, l, l.size() + " direct report(s) are " + status + ".", ev);
+        List<Map<String, Object>> all = new ArrayList<>(); List<String> ev = new ArrayList<>();
+        for (UUID id : x.vis()) {
+            EmpStatus st = x.cr().byEmployee().get(id);
+            if (st == null || !st.status().equals(status)) continue;
+            Map<String, Object> m = new LinkedHashMap<>(Views.emp(x.s().emp(id), st));
+            List<Map<String, Object>> o = x.cr().byEmployeeObl().getOrDefault(id, List.of()).stream()
+                    .filter(y -> !y.compliance().equals(ComplianceEngine.COMPLIANT) && !"COMPLETED".equals(y.trainingStatus()))
+                    .sorted(BY_DEADLINE).map(y -> Views.obligation(y, x.s())).toList();
+            m.put("obligations", o);
+            all.add(m); ev.add("employee:" + id);
+        }
+        all.sort(Comparator.comparing(m -> String.valueOf(m.get("name")), String.CASE_INSENSITIVE_ORDER));
+        int shown = Math.min(all.size(), x.limit());
+        String what = status.equals(ComplianceEngine.NON_COMPLIANT) ? "overdue mandatory items" : "items due soon";
+        if (all.isEmpty()) return ok(x, all, "None of your " + Text.plural(x.vis().size(), "active direct report", "active direct reports") + " is " + Text.label(status) + ".", ev);
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < shown; i++) {
+            var m = all.get(i); @SuppressWarnings("unchecked") var obl = (List<Map<String, Object>>) m.get("obligations");
+            String first = obl.isEmpty() ? "" : ", earliest \"" + obl.get(0).get("title") + "\" due " + obl.get(0).get("deadline");
+            parts.add(m.get("name") + " (" + Text.plural(obl.size(), "item", "items") + first + ")");
+        }
+        String more = Text.more(all.size(), shown);
+        return ok(x, all, Text.plural(all.size(), "of your " + x.vis().size() + " active direct reports is", "of your " + x.vis().size() + " active direct reports are") + " " + Text.label(status) + " (" + what + "): "
+                + String.join("; ", parts) + (more.isEmpty() ? "." : "; " + more.strip() + "."), ev);
     }
 
     private ToolResult kpiTool(Ctx x, Function<Map<String, Object>, Object> shape) {
@@ -185,7 +213,7 @@ public class ToolGateway {
         for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
         Snapshot s = data.get();
         try {
-            ToolResult r = t.fn().apply(new Ctx(c, s, engine.compute(s), scope.visible(c), a));
+            ToolResult r = t.fn().apply(new Ctx(c, s, engine.compute(s), scope.activeVisible(c), a));
             audit.record(c, "TOOL_INVOKED", "tool", name, "OK", null, Map.of("callId", callId, "durationMs", System.currentTimeMillis() - t0, "evidence", r.evidenceIds().size()), null);
             return r;
         } catch (ApiException e) { audit.record(c, "TOOL_INVOKED", "tool", name, "FAILED", null, Map.of("callId", callId, "code", e.code), null); throw e; }

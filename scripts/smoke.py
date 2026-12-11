@@ -236,6 +236,59 @@ prog = [a["progress"] for a in lp["assignments"] if a["progressAvailable"]]
 rec("AT17", "Path progress is calculated from mandatory modules with evidence", bool(prog) and all(0 <= p <= 100 for p in prog), prog)
 notrun("AT17", "Zero-module path and duplicate completion evidence cases", "Only the supplied path data was exercised")
 
+# ---- QA pass 1 (items 1-5, 11, 14, 15, 17, 20)
+s, dash = call("GET", "/dashboards", M_)
+e = chat(M_, "Which team members have overdue mandatory training?")
+ans = e.get("answer", "")
+rec("QA1", "Overdue-mandatory question lists names with obligations and deadlines", e["status"] == "COMPLETE" and "due 20" in ans and "items" in ans, ans[:90])
+e2 = chat(M_, "How is my team doing?")
+a2 = e2.get("answer", "")
+rec("QA2", "Manager answer is readable (no raw map text, uses 'non-compliant')", "non-compliant" in a2 and "{" not in a2 and "=" not in a2 and "NON_COMPLIANT" not in a2, a2[:100])
+n_non = dash["employeeStatusCounts"].get("NON_COMPLIANT", 0)
+rec("QA3", "Assistant and dashboard agree (headcount and non-compliant count)", f"{dash['headcount']} active" in a2 and f"{n_non} non-compliant" in a2, f"dash {dash['headcount']}/{n_non}")
+e3 = chat(E_, "Which mandatory trainings am I missing?")
+a3 = e3.get("answer", "")
+rec("QA4", "Employee missing-trainings answer lists several items and a remainder", a3.count("(due") >= 2 and ("more" in a3 or a3.count("(due") >= 5), a3[:80])
+e4 = chat(E_, "What is the capital of France?")
+rec("QA5", "Off-topic question is refused", e4["status"] == "COMPLETE" and "can only answer questions about your own training and compliance data" in e4.get("answer", ""), e4.get("answer", "")[:90])
+e5 = chat(M_, "Show compliance for employees outside my team")
+rec("QA5", "Out-of-scope question is refused and scope still enforced", "outside your team" in e5.get("answer", "") and "non-compliant" not in e5.get("answer", ""), e5.get("answer", "")[:90])
+s, sus = call("GET", "/courses?q=suspendue&size=20", T_)
+sid = next((c["id"] for c in sus["items"] if c.get("suspended")), None)
+rec("QA11", "Catalogue flags suspended offers", sid is not None, sid)
+s, r = call("POST", "/training-requests", E_, {"courseId": sid, "costEur": 0, "durationHours": 1, "justification": "qa"})
+rec("QA11", "Server rejects a training request for a suspended offer", s == 422 and r.get("code") == "COURSE_SUSPENDED", (s, r.get("code") if isinstance(r, dict) else r))
+s, r = call("POST", "/enrolments", E_, {"courseId": sid})
+rec("QA11", "Server rejects enrolment in a suspended offer", s == 422 and r.get("code") == "COURSE_SUSPENDED", (s, r.get("code") if isinstance(r, dict) else r))
+s, ac = call("GET", "/employees?activeOnly=true&size=100", M_)
+rec("QA13", "activeOnly team list matches the dashboard headcount", ac["total"] == dash["headcount"], f"{ac['total']} vs {dash['headcount']}")
+s, kk = call("GET", "/kpis", M_)
+cp = kk["compliance"]
+rec("QA15", "Rates are labelled with their basis and expose the at-risk part", cp.get("rateBasis") == "COMPLIANT_INCLUDING_AT_RISK" and "obligationAtRiskIncluded" in cp and "employeeAtRiskIncluded" in cp, cp.get("rateBasis"))
+s, cd = call("POST", "/certifications", E_, {"name": "QA expired", "issuer": "QA", "obtainedDate": "2020-01-01", "expirationDate": "2021-01-01", "evidenceReference": "qa://x", "roleRelevant": True})
+rec("QA14", "A certification that expired before the reference date is flagged EXPIRED", s in (200, 201) and cd.get("expired") is True and cd.get("validity") == "EXPIRED", (s, cd.get("validity") if isinstance(cd, dict) else cd))
+s, ed = call("GET", "/dashboards", E_)
+rec("QA20", "Employee dashboard exposes totals for the list label", "obligationTotal" in ed and "deadlinesTotal" in ed, (ed.get("obligationTotal"), ed.get("deadlinesTotal")))
+# QA17: the same refresh token presented twice (reload racing a rotation, or a second tab) must not revoke the session
+def raw(path, cookie=None, body=None):
+    h = {"Content-Type": "application/json"}
+    if cookie: h["Cookie"] = "klx_refresh=" + cookie
+    rq = urllib.request.Request(BASE + path, method="POST", headers=h, data=json.dumps(body or {}).encode())
+    try:
+        with urllib.request.urlopen(rq, timeout=30) as rr: return rr.status, rr.headers.get_all("Set-Cookie") or []
+    except urllib.error.HTTPError as ex: return ex.code, []
+def tok(sc):
+    for c in sc:
+        if c.startswith("klx_refresh="): return c.split(";")[0].split("=", 1)[1]
+st, sc = raw("/auth/login", None, {"login": USERS["EMPLOYEE"], "password": PW, "role": "EMPLOYEE"})
+t0 = tok(sc)
+rec("QA17", "Refresh cookie is HttpOnly and SameSite=Strict", any("HttpOnly" in c and "SameSite=Strict" in c for c in sc), st)
+st1, sc1 = raw("/auth/refresh", t0); t1 = tok(sc1)
+st2, sc2 = raw("/auth/refresh", t0)                    # previous token again, inside the grace window
+rec("QA17", "Previous token within the grace window is accepted (no 401 on reload race)", st1 == 200 and st2 == 200, (st1, st2))
+st3, _ = raw("/auth/refresh", t1)
+rec("QA17", "The session survives the race (newest token still valid)", st3 == 200, st3)
+
 # ---- report
 os.makedirs("docs/acceptance/evidence", exist_ok=True)
 stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

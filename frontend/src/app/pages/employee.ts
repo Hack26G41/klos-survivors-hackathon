@@ -23,9 +23,10 @@ import { label, tone } from '../core/status';
           <app-kpi label="At risk" [value]="d['obligationCounts']?.atRisk ?? 0" />
           <app-kpi label="Non-compliant" [value]="d['obligationCounts']?.nonCompliant ?? 0" />
         </app-kpi-grid>
-        <ui-panel heading="Upcoming and overdue" subheading="Mandatory trainings and certifications" [flush]="true">
+        <ui-panel heading="Upcoming and overdue" [subheading]="shownLabel(d)" [flush]="true">
           <app-grid [cols]="cols" [rows]="d['deadlines'] ?? []" caption="Obligations and deadlines" emptyText="You have no obligations." [page]="0" [size]="200" [total]="0" />
         </ui-panel>
+        @if (hidden(d) > 0) { <p class="ref">The cards count all {{ d['obligationTotal'] }} obligations. The list shows the {{ shown(d) }} not yet completed (soonest deadline first); the other {{ hidden(d) }} are completed or have no open deadline. See <a routerLink="/employee/training">My training</a> for everything.</p> }
         <div class="row"><a ui-button routerLink="/employee/catalogue">Browse catalogue</a><a ui-button routerLink="/employee/assistant">Ask the assistant</a></div>
       }
     </app-page>
@@ -35,6 +36,9 @@ import { label, tone } from '../core/status';
 export class EmployeeDashboard {
   private readonly api = inject(Api);
   protected readonly tone = tone; protected readonly label = label;
+  protected shown(d: Record<string, any>): number { return (d['deadlines'] ?? []).length; }
+  protected hidden(d: Record<string, any>): number { return Math.max(0, (d['obligationTotal'] ?? 0) - this.shown(d)); }
+  protected shownLabel(d: Record<string, any>): string { return `Showing ${this.shown(d)} of ${d['obligationTotal'] ?? 0} obligations — those not yet completed`; }
   protected readonly q = new Query(() => this.api.get<Record<string, any>>('/dashboards'));
   protected readonly cols: GridCol[] = [
     { key: 'title', label: 'Obligation' }, { key: 'kind', label: 'Kind' }, { key: 'deadline', label: 'Deadline', kind: 'date', sortable: true },
@@ -123,14 +127,15 @@ export class Requests {
       }
     </ng-template>
     <ui-modal [(open)]="open" heading="Register certification" width="560px">
-      <div class="stack">
-        <ui-input label="Name" [(value)]="f.name" [error]="fe()['name'] ?? ''" />
-        <ui-input label="Issuer" [(value)]="f.issuer" [error]="fe()['issuer'] ?? ''" />
-        <div class="row"><ui-input label="Obtained (YYYY-MM-DD)" [(value)]="f.obtained" [error]="fe()['obtainedDate'] ?? ''" /><ui-input label="Expires (YYYY-MM-DD)" [(value)]="f.expires" [error]="fe()['expirationDate'] ?? ''" /></div>
-        <ui-input label="Evidence reference" [(value)]="f.evidence" [error]="fe()['evidenceReference'] ?? ''" hint="A reference to where the evidence is stored, not the document itself." />
+      <form class="stack" novalidate (submit)="$event.preventDefault(); submit()" aria-label="Register certification">
+        <ui-input label="Name" [(value)]="f.name" [error]="shown()['name'] ?? ''" />
+        <ui-input label="Issuer" [(value)]="f.issuer" [error]="shown()['issuer'] ?? ''" />
+        <div class="row"><ui-input label="Obtained" type="date" [(value)]="f.obtained" [error]="shown()['obtainedDate'] ?? ''" /><ui-input label="Expires" type="date" [(value)]="f.expires" [error]="shown()['expirationDate'] ?? ''" /></div>
+        <ui-input label="Evidence reference" [(value)]="f.evidence" [error]="shown()['evidenceReference'] ?? ''" hint="A reference to where the evidence is stored, not the document itself." />
         <ui-checkbox label="Relevant to my role" [(value)]="f.relevant" />
-      </div>
-      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" [loading]="busy()" (click)="submit()">Register</button></div>
+        <button type="submit" hidden></button>
+      </form>
+      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">Register</button></div>
     </ui-modal>
   `,
 })
@@ -142,14 +147,21 @@ export class Certifications {
   protected readonly f = { name: signal(''), issuer: signal(''), obtained: signal(''), expires: signal(''), evidence: signal(''), relevant: signal(true) };
   protected readonly cols: GridCol[] = [
     { key: 'employeeName', label: 'Employee' }, { key: 'name', label: 'Certification' }, { key: 'issuer', label: 'Issuer' },
-    { key: 'expirationDate', label: 'Expires', kind: 'date', sortable: true }, { key: 'validationState', label: 'Validation', kind: 'badge' },
+    { key: 'expirationDate', label: 'Expires', kind: 'date', sortable: true }, { key: 'validationState', label: 'Validation', kind: 'badge' }, { key: 'validity', label: 'Validity', kind: 'badge' },
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/certifications', { page: this.page() }));
+  protected readonly attempted = signal(false);
+  protected readonly clientErrors = computed(() => validateCertification({ name: this.f.name(), issuer: this.f.issuer(), obtained: this.f.obtained(), expires: this.f.expires(), evidence: this.f.evidence() }));
+  /** Inline errors show after the first submit attempt; server field errors are merged on top. */
+  protected readonly shown = computed(() => ({ ...(this.attempted() ? this.clientErrors() : {}), ...this.fe() }));
   protected submit(): void {
-    this.busy.set(true); this.fe.set({});
+    this.attempted.set(true); this.fe.set({});
+    if (Object.keys(this.clientErrors()).length) return;       // blocked until valid
+    this.busy.set(true);
     this.acts.run(this.api.post('/certifications', { name: this.f.name(), issuer: this.f.issuer(), obtainedDate: this.f.obtained() || null, expirationDate: this.f.expires() || null,
       evidenceReference: this.f.evidence(), roleRelevant: this.f.relevant() }, idemKey()), 'Certification registered — pending validation',
-      () => { this.busy.set(false); this.open.set(false); this.q.reload(); }, () => this.busy.set(false));
+      () => { this.busy.set(false); this.open.set(false); this.attempted.set(false); this.q.reload(); },
+      (_m, p) => { this.busy.set(false); this.fe.set(mapServerErrors(p.fieldErrors, ['name', 'issuer', 'obtainedDate', 'expirationDate', 'evidenceReference'])); });
   }
   protected validate(r: Row, decision: string): void {
     this.acts.run(this.api.post(`/certifications/${r['id']}/validation`, { decision }), decision === 'VALIDATED' ? 'Certification validated' : 'Certification rejected', () => this.q.reload());
@@ -157,6 +169,7 @@ export class Certifications {
 }
 
 import { Auth } from '../core/auth';
+import { mapServerErrors, validateCertification } from '../core/validators';
 
 /* Learning paths and platform access (read-only). */
 @Component({
@@ -173,7 +186,7 @@ import { Auth } from '../core/auth';
           } @else { <p class="muted">Progress is not available (no mandatory modules).</p> }
           <ul class="mods">
             @for (m of a['modules']; track m.moduleId) {
-              <li><span>{{ m.sequence }}. {{ m.courseId }}</span>
+              <li><span>{{ m.sequence }}. {{ m.courseTitle || m.courseId }}</span>
                 @if (m.mandatory) { <ui-badge tone="brand">Mandatory</ui-badge> }
                 <ui-badge [tone]="m.complete ? 'success' : 'neutral'">{{ m.complete ? 'Complete' : 'Not complete' }}</ui-badge>
                 @if (m.completionDate) { <small>{{ m.completionDate }}</small> }</li>

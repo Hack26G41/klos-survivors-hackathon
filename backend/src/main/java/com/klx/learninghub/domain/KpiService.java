@@ -91,7 +91,7 @@ public class KpiService {
                 "note", "Rows outside the interval stay in history; missing periods are not extrapolated."));
 
         // ---- compliance (as of reference date, independent of activity interval)
-        long oblNum = 0, oblDen = 0, empNum = 0, empDen = 0, unresolved = 0, notApplicable = 0;
+        long oblNum = 0, oblDen = 0, empNum = 0, empDen = 0, unresolved = 0, notApplicable = 0, oblAtRisk = 0, empAtRisk = 0;
         Map<String, long[]> bu = new TreeMap<>(); // [oblNum, oblDen, empNum, empDen, activeHeadcount]
         Map<String, long[]> course = new TreeMap<>(); // [compliant incl AR employees, concerned employees]
         for (UUID id : pop) {
@@ -101,7 +101,7 @@ public class KpiService {
             if (st == null) continue;
             for (Obligation o : cr.byEmployeeObl().getOrDefault(id, List.of())) {
                 oblDen++; row[1]++;
-                if (!o.compliance().equals(ComplianceEngine.NON_COMPLIANT)) { oblNum++; row[0]++; }
+                if (!o.compliance().equals(ComplianceEngine.NON_COMPLIANT)) { oblNum++; row[0]++; if (o.compliance().equals(ComplianceEngine.AT_RISK)) oblAtRisk++; }
                 if (o.kind().equals("TRAINING")) {
                     long[] cc = course.computeIfAbsent(o.refId(), k -> new long[2]);
                     cc[1]++; if (!o.compliance().equals(ComplianceEngine.NON_COMPLIANT)) cc[0]++;
@@ -110,12 +110,14 @@ public class KpiService {
             switch (st.status()) {
                 case ComplianceEngine.UNRESOLVED -> unresolved++;
                 case ComplianceEngine.NOT_APPLICABLE -> notApplicable++;
-                default -> { empDen++; row[3]++; if (!st.status().equals(ComplianceEngine.NON_COMPLIANT)) { empNum++; row[2]++; } }
+                default -> { empDen++; row[3]++; if (!st.status().equals(ComplianceEngine.NON_COMPLIANT)) { empNum++; row[2]++; if (st.status().equals(ComplianceEngine.AT_RISK)) empAtRisk++; } }
             }
             if (st.status().equals(ComplianceEngine.UNRESOLVED)) { /* known obligations still counted above */ }
         }
         Map<String, Object> comp = new LinkedHashMap<>();
         comp.put("obligationRate", rate(oblNum, oblDen)); comp.put("employeeRate", rate(empNum, empDen));
+        // FD 371 counts At Risk as compliant; expose the split so every client can label the rate honestly.
+        comp.put("rateBasis", "COMPLIANT_INCLUDING_AT_RISK"); comp.put("obligationAtRiskIncluded", oblAtRisk); comp.put("employeeAtRiskIncluded", empAtRisk);
         comp.put("unresolvedEmployees", unresolved); comp.put("notApplicableEmployees", notApplicable);
         Map<String, Long> breakdown = new TreeMap<>();
         for (UUID id : pop) { EmpStatus st = cr.byEmployee().get(id); breakdown.merge(st == null ? "NOT_APPLICABLE" : st.status(), 1L, Long::sum); }

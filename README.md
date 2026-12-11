@@ -66,3 +66,7 @@ Keep the participant archive, raw files, generated personal data and credentials
 ## What is and is not covered
 
 Read [`docs/acceptance/execution-report.md`](docs/acceptance/execution-report.md) before trusting any claim. In short: the API smoke passes for AT01-AT17 where it can be checked without organizer golden outputs; Ollama-dependent behavior, expiry transitions over advancing time, a clean-room VM run and Kubernetes/Azure delivery are **NOT RUN**.
+
+## QA pass 1
+
+See [docs/CHANGELOG-qa-pass-1.md](docs/CHANGELOG-qa-pass-1.md) for the per-item fixes and the open product decisions (items 11, 14, 15). Run `npm test` in `frontend/` for the Vitest specs and `./mvnw test` in `backend/` for the Java tests.

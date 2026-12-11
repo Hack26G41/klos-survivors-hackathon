@@ -62,7 +62,7 @@ export class ManagerDashboard {
 export class Recommend {
   private readonly api = inject(Api); private readonly acts = inject(Act);
   protected readonly chosen = signal(new Set<string>()); protected readonly courses = signal('');
-  protected readonly team = new Query(() => this.api.get<PageOf<Row>>('/employees', { size: 100 }));
+  protected readonly team = new Query(() => this.api.get<PageOf<Row>>('/employees', { size: 100, activeOnly: true }));
   protected readonly recs = new Query(() => this.api.get<PageOf<Row>>('/assignments', { type: 'RECOMMENDED', size: 50 }));
   protected readonly cols: GridCol[] = [{ key: 'employeeName', label: 'Employee' }, { key: 'courseTitle', label: 'Course' }, { key: 'assignedDate', label: 'Date', kind: 'date' }, { key: 'state', label: 'State', kind: 'badge' }];
   protected toggle(id: string, on: boolean): void { this.chosen.update((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; }); }

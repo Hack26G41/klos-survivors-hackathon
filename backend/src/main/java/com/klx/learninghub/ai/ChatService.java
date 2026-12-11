@@ -71,12 +71,21 @@ public class ChatService {
     void run(Caller c, UUID exec, String question) {
         Map<String, Object> meta = new LinkedHashMap<>(); String answer; String status = "COMPLETE";
         try {
-            List<String[]> plan = plan(c, question);
+            Intent.Result intent = Intent.classify(c.role(), question);
+            if (intent.kind() != Intent.Kind.PLAN) {
+                // Off-topic or out-of-scope: refuse without calling any tool or the model, so nothing outside the caller's scope can leak.
+                audit.record(c, "AI_REFUSED", "chat", exec.toString(), intent.kind().name(), null, null, null);
+                meta.put("steps", List.of()); meta.put("evidence", List.of()); meta.put("mode", "DETERMINISTIC"); meta.put("aiModelAvailable", false);
+                meta.put("refused", intent.kind().name()); meta.put("period", "not applicable");
+                jdbc.update("update chat_message set content = ?, citations = ?::jsonb, status = ? where id = ? and status = 'PENDING'", Intent.refusal(c.role(), intent.kind()), Json.write(meta), "COMPLETE", exec);
+                return;
+            }
+            List<String[]> plan = intent.plan();
             List<Map<String, Object>> steps = new ArrayList<>(); List<String> evidence = new ArrayList<>(); List<String> sentences = new ArrayList<>(); Map<String, Object> facts = new LinkedHashMap<>();
             LocalDateHolder ref = new LocalDateHolder();
             for (String[] p : plan.stream().limit(MAX_STEPS).toList()) {
                 if (cancelled.contains(exec.toString())) break;
-                Map<String, Object> args = new LinkedHashMap<>(); if (p[1] != null) args.put("query", p[1]); args.put("limit", 5);
+                Map<String, Object> args = new LinkedHashMap<>(); if (p[1] != null) args.put("query", p[1]); args.put("limit", 5);   // tools report the true total and name the first five, then "and N more"
                 try {
                     ToolResult t = tools.call(c, p[0], args);
                     steps.add(Map.of("tool", p[0], "availability", t.availability())); evidence.addAll(t.evidenceIds()); sentences.add(t.summary()); facts.put(p[0], t.data()); ref.value = String.valueOf(t.referenceDate());
@@ -87,9 +96,6 @@ public class ChatService {
             String mode = "DETERMINISTIC";
             String phrased = phrase(question, Json.write(facts), answer);
             if (phrased != null) { answer = phrased; mode = "MODEL"; }
-            boolean otherPerson = c.role().equals("EMPLOYEE") && question.contains("@");
-            if (!c.is("TRAINING") && Pattern.compile("(all employees|everyone|whole company|company-wide)", Pattern.CASE_INSENSITIVE).matcher(question).find() || otherPerson)
-                answer += " (I can only answer from data your " + c.role().toLowerCase() + " role is authorized to see.)";
             meta.put("steps", steps); meta.put("evidence", new LinkedHashSet<>(evidence)); meta.put("mode", mode); meta.put("aiModelAvailable", mode.equals("MODEL"));
             meta.put("referenceDate", ref.value); meta.put("period", "as of reference date");
         } catch (Exception e) {
@@ -102,43 +108,7 @@ public class ChatService {
     static final class LocalDateHolder { String value; }
 
     /** Supervisor intent classification -> allow-listed tool names per role (bounded to MAX_STEPS). */
-    List<String[]> plan(Caller c, String q) {
-        String m = q.toLowerCase(); List<String[]> p = new ArrayList<>();
-        boolean cat = m.matches(".*\\b(course|courses|catalog|catalogue|search|find|learn about)\\b.*");
-        String query = cat ? m.replaceAll(".*\\b(?:about|on|for|search|find)\\b\\s*", "").replaceAll("[?.!]", "").strip() : null;
-        switch (c.role()) {
-            case "EMPLOYEE" -> {
-                if (m.contains("deadline") || m.contains("due") || m.contains("next")) p.add(new String[]{"get_my_next_deadline", null});
-                if (m.contains("pending") || m.contains("mandatory") || m.contains("todo") || m.contains("to do") || m.contains("overdue") || m.contains("incomplete")) p.add(new String[]{"get_my_pending_training", null});
-                if (m.contains("complian") || m.contains("status") || m.contains("risk")) p.add(new String[]{"get_my_compliance", null});
-                if (m.contains("recommend")) p.add(new String[]{"get_my_recommendations", null});
-                if (m.contains("certif")) p.add(new String[]{"get_my_certifications", null});
-                if (m.contains("path")) p.add(new String[]{"get_my_learning_path_progress", null});
-                if (cat) p.add(new String[]{"search_training_catalogue", query});
-                if (p.isEmpty()) { p.add(new String[]{"get_my_learning_profile", null}); p.add(new String[]{"get_my_next_deadline", null}); }
-            }
-            case "MANAGER" -> {
-                if (m.contains("risk")) p.add(new String[]{"get_team_at_risk_employees", null});
-                if (m.contains("non-compliant") || m.contains("non compliant") || m.contains("overdue")) p.add(new String[]{"get_team_non_compliant_employees", null});
-                if (m.contains("deadline") || m.contains("due")) p.add(new String[]{"get_team_upcoming_deadlines", null});
-                if (m.contains("kpi") || m.contains("hours") || m.contains("request") || m.contains("implementation")) p.add(new String[]{"get_training_kpis", null});
-                if (cat) p.add(new String[]{"search_training_catalogue", query});
-                if (p.isEmpty() || m.contains("complian") || m.contains("team")) p.add(0, new String[]{"get_team_compliance", null});
-            }
-            default -> {
-                if (m.contains("business unit") || m.matches(".*\\bbu\\b.*")) p.add(new String[]{"get_compliance_by_business_unit", null});
-                if (m.contains("overdue")) p.add(new String[]{"get_overdue_obligations", null});
-                if (m.contains("ifcam") || m.contains("directory") || m.contains("change report")) p.add(new String[]{"get_ifcam_change_summary", null});
-                if (m.contains("import") || m.contains("diagnos") || m.contains("exception")) p.add(new String[]{"get_import_diagnostics", null});
-                if (m.contains("audit")) p.add(new String[]{"get_authorized_audit_events", null});
-                if (m.contains("config") || m.contains("reference date") || m.contains("window")) p.add(new String[]{"get_business_configuration", null});
-                if (m.contains("kpi") || m.contains("hours") || m.contains("request") || m.contains("implementation")) p.add(new String[]{"get_training_kpis", null});
-                if (cat) p.add(new String[]{"search_training_catalogue", query});
-                if (p.isEmpty() || m.contains("complian") || m.contains("company")) p.add(0, new String[]{"get_company_compliance", null});
-            }
-        }
-        return p;
-    }
+    List<String[]> plan(Caller c, String q) { return Intent.classify(c.role(), q).plan(); }
 
     /** Optional model phrasing, grounded on the facts and validated. Returns null to keep the deterministic answer. */
     String phrase(String question, String facts, String deterministic) {

@@ -22,7 +22,7 @@ public class AnalyticsController {
     public Map<String, Object> compliance(Caller c, @RequestParam(required = false) String status, @RequestParam(required = false) String kind, @RequestParam(required = false) String employeeId,
                                           @RequestParam(required = false) String businessUnit, @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
         c.require("EMPLOYEE", "MANAGER", "TRAINING");
-        Snapshot s = data.get(); ComplianceResult cr = engine.compute(s); Set<UUID> vis = scope.visible(c);
+        Snapshot s = data.get(); ComplianceResult cr = engine.compute(s); Set<UUID> vis = scope.activeVisible(c);
         UUID only = employeeId == null ? null : scope.parse(employeeId);
         if (only != null && !vis.contains(only)) throw ApiException.notFound();
         List<Map<String, Object>> rows = new ArrayList<>(); Map<String, Long> counts = new TreeMap<>();
@@ -60,13 +60,15 @@ public class AnalyticsController {
         Snapshot s = data.get(); ComplianceResult cr = engine.compute(s); LocalDate ref = s.config.referenceDate();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("role", c.role()); out.put("referenceDate", ref); out.put("configRevision", s.config.revision());
-        Set<UUID> vis = scope.visible(c);
+        Set<UUID> vis = scope.activeVisible(c);
         if (c.is("EMPLOYEE")) {
             EmpStatus st = cr.byEmployee().get(c.employeeId());
             out.put("status", st == null ? "NOT_APPLICABLE" : st.status());
             List<Obligation> mine = cr.byEmployeeObl().getOrDefault(c.employeeId(), List.of());
             out.put("obligationCounts", Map.of("compliant", st == null ? 0 : st.compliant(), "atRisk", st == null ? 0 : st.atRisk(), "nonCompliant", st == null ? 0 : st.nonCompliant()));
-            out.put("deadlines", mine.stream().filter(o -> !"COMPLETED".equals(o.trainingStatus()) && o.deadline() != null).sorted(Comparator.comparing(Obligation::deadline)).limit(8).map(o -> Views.obligation(o, s)).toList());
+            var open = mine.stream().filter(o -> !"COMPLETED".equals(o.trainingStatus()) && o.deadline() != null).sorted(Comparator.comparing(Obligation::deadline)).toList();
+            out.put("deadlines", open.stream().limit(8).map(o -> Views.obligation(o, s)).toList());
+            out.put("deadlinesTotal", open.size()); out.put("obligationTotal", mine.size());
             out.put("pendingRecommendations", s.assignments.stream().filter(a -> a.employeeId().equals(c.employeeId()) && a.type().equals("RECOMMENDED") && a.state().equals("ACTIVE")).count());
             out.put("openRequests", s.requests.values().stream().filter(r -> r.employeeId().equals(c.employeeId()) && "PENDING".equals(r.state())).count());
             out.put("recentActivity", s.activities.stream().filter(a -> c.employeeId().equals(a.employeeId()) && a.activityDate() != null).sorted(Comparator.comparing(Activity::activityDate).reversed()).limit(5).map(a -> Views.activity(a, s)).toList());
@@ -112,7 +114,7 @@ public class AnalyticsController {
                 boolean complete = evidence != null;
                 if (complete && m.mandatory()) done++;
                 Map<String, Object> mm = new LinkedHashMap<>();
-                mm.put("moduleId", m.moduleId()); mm.put("courseId", m.courseId()); mm.put("mandatory", m.mandatory()); mm.put("sequence", m.sequence()); mm.put("complete", complete);
+                mm.put("moduleId", m.moduleId()); mm.put("courseId", m.courseId()); mm.put("courseTitle", s.courses.containsKey(m.courseId()) ? String.valueOf(s.courses.get(m.courseId()).title()) : m.courseId()); mm.put("mandatory", m.mandatory()); mm.put("sequence", m.sequence()); mm.put("complete", complete);
                 mm.put("evidence", evidence == null ? null : evidence.provider() + ":" + evidence.sourceFile() + "#" + evidence.sourceRow()); mm.put("completionDate", evidence == null ? null : evidence.completionDate());
                 ms.add(mm);
             }

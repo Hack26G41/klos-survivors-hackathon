@@ -21,15 +21,15 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
         <ui-checkbox label="Free only" [(value)]="freeOnly" />
       </div>
       <ui-panel [flush]="true">
-        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Courses" [actionsTpl]="act"
+        <app-grid [cols]="cols" [rows]="rows()" caption="Courses" [actionsTpl]="act"
           [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
       </ui-panel>
     </app-page>
     <ng-template #act let-r>
       <div class="row">
         @if (isEmployee()) {
-          @if (r['free']) { <button ui-button size="sm" variant="soft" (click)="enrol(r)">Enrol</button> }
-          <button ui-button size="sm" variant="primary" (click)="request(r)">Request</button>
+          @if (r['free']) { <button ui-button size="sm" variant="soft" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="enrol(r)">Enrol</button> }
+          <button ui-button size="sm" variant="primary" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="request(r)">Request</button>
         }
         @if (isTraining()) {
           <button ui-button size="sm" (click)="edit(r)">Edit</button>
@@ -38,7 +38,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
       </div>
     </ng-template>
 
-    <app-request-dialog [(open)]="reqOpen" [courseId]="'' + (sel()?.['id'] ?? '')" [defaultCost]="+(sel()?.['costEur'] ?? 0)" [defaultHours]="+(sel()?.['durationHours'] ?? 0)" />
+    <app-request-dialog [(open)]="reqOpen" [courseId]="'' + (sel()?.['id'] ?? '')" [courseTitle]="'' + (sel()?.['title'] ?? '')" [defaultCost]="+(sel()?.['costEur'] ?? 0)" [defaultHours]="+(sel()?.['durationHours'] ?? 0)" />
 
     <ui-modal [(open)]="editOpen" [heading]="editing() ? 'Edit course' : 'New course'" width="560px">
       <div class="stack">
@@ -63,9 +63,12 @@ export class Catalogue {
   protected readonly providers = [{ value: '', label: 'All providers' }, { value: 'IFCAM', label: 'IFCAM' }, { value: 'LinkedIn', label: 'LinkedIn' }, { value: 'Pluralsight', label: 'Pluralsight' }, { value: 'Supplementary', label: 'Supplementary' }];
   protected readonly cols: GridCol[] = [
     { key: 'title', label: 'Title', sortable: true }, { key: 'provider', label: 'Provider' }, { key: 'category', label: 'Category' },
-    { key: 'durationHours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'costEur', label: 'Cost', kind: 'eur', align: 'end' }, { key: 'active', label: 'Active', kind: 'bool' },
+    { key: 'durationHours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'costEur', label: 'Cost', kind: 'eur', align: 'end' }, { key: 'availability', label: 'Active', kind: 'badge' },
   ];
+  /** Suspended offers ("[Offre suspendue]") are shown with a badge and cannot be enrolled in or requested. */
+  protected readonly rows = computed(() => (this.q.data()?.items ?? []).map((r) => ({ ...r, availability: r['suspended'] ? 'SUSPENDED' : r['active'] ? 'ACTIVE' : 'INACTIVE' })));
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/courses', { q: this.search(), provider: this.provider(), free: this.freeOnly() || undefined, page: this.page() }));
+  protected orderable(r: Row): boolean { return !!r['active'] && !r['suspended']; }
   protected readonly busy = signal(false);
   protected readonly sel = signal<Row | null>(null);
   protected readonly reqOpen = signal(false);

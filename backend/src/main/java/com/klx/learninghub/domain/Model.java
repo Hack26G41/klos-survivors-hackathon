@@ -25,7 +25,12 @@ public final class Model {
         }
     }
 
-    public record Course(String courseId, String provider, String contentId, String title, String category, BigDecimal hours, BigDecimal cost, boolean active, String url, int version) {}
+    public record Course(String courseId, String provider, String contentId, String title, String category, BigDecimal hours, BigDecimal cost, boolean active, String url, int version) {
+        public static final String SUSPENDED_PREFIX = "[Offre suspendue]";
+        /** Suspended offers are imported as supplied (active) but can never be enrolled in, requested, assigned or recommended. */
+        public boolean suspended() { return title != null && title.strip().regionMatches(true, 0, SUSPENDED_PREFIX, 0, SUSPENDED_PREFIX.length()); }
+        public boolean orderable() { return active && !suspended(); }
+    }
 
     public record Activity(UUID id, String provider, UUID employeeId, String courseId, String contentId, String contentName, BigDecimal progress, boolean completed,
                            LocalDate completionDate, LocalDate activityDate, LocalDate registrationEnd, BigDecimal hours, String requestId, String sourceFile, int sourceRow) {}

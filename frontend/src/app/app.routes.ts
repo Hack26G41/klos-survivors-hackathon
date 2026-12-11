@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { loggedIn, roleGuard } from './core/guards';
+import { loggedIn, rootGuard, roleGuard } from './core/guards';
 
 const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: string, home: string, children: Routes): Routes[number] => ({
   path, canActivate: [roleGuard(role)], loadComponent: () => import('./layout/shell').then((m) => m.Shell),
@@ -9,7 +9,8 @@ const page = <T>(path: string, load: () => Promise<T>) => ({ path, loadComponent
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login) },
-  { path: '', pathMatch: 'full', canActivate: [loggedIn], children: [] },
+  // Signed-in "/" goes to the role home; signed-out goes to /login.
+  { path: '', pathMatch: 'full', canActivate: [rootGuard], children: [] },
   section('EMPLOYEE', 'employee', 'dashboard', [
     page('dashboard', () => import('./pages/employee').then((m) => m.EmployeeDashboard)),
     page('training', () => import('./pages/employee').then((m) => m.MyTraining)),
@@ -55,5 +56,6 @@ export const routes: Routes = [
     page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail)),
     page('history', () => import('./pages/finance').then((m) => m.FinanceHistory)),
   ]),
-  { path: '**', redirectTo: '' },
+  // Signed-out users are sent to /login; signed-in users see a real 404 page.
+  { path: '**', canActivate: [loggedIn], loadComponent: () => import('./pages/not-found').then((m) => m.NotFound) },
 ];

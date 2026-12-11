@@ -82,6 +82,7 @@ public class WorkflowController {
         Snapshot s = data.get();
         if (hasCourse) {
             Course course = s.courses.get(b.courseId());
+            if (course != null && course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be requested");
             if (course == null || !course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course unknown or not active");
         } else {
             String cid = certId != null ? certId : b.certificationId();

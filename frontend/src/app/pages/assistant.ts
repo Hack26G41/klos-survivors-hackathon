@@ -1,3 +1,4 @@
+import { shouldSend } from '../core/validators';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { Api, toProblem } from '../core/api';
 import { Auth } from '../core/auth';
@@ -48,7 +49,7 @@ const SUGGESTIONS: Record<string, string[]> = {
             <button ui-button size="sm" variant="ghost" (click)="cancel()">Cancel</button></div></div> }
         </div>
         <form class="compose" (submit)="$event.preventDefault(); ask(text())">
-          <ui-textarea label="Your question" [rows]="2" [(value)]="text" />
+          <ui-textarea label="Your question" [rows]="2" [(value)]="text" hint="Enter to send, Shift+Enter for a new line" (keydown)="onKey($event)" />
           <button ui-button variant="primary" type="submit" [disabled]="!text().trim() || busy()"><ui-icon name="send" [size]="16" /> Send</button>
         </form>
         @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
@@ -68,6 +69,11 @@ const SUGGESTIONS: Record<string, string[]> = {
   `,
 })
 export class Assistant {
+  protected onKey(e: KeyboardEvent): void {
+    if (!shouldSend(e)) return;
+    e.preventDefault();
+    if (this.text().trim() && !this.busy()) this.ask(this.text());
+  }
   private readonly api = inject(Api); private readonly auth = inject(Auth);
   protected readonly msgs = signal<Msg[]>([]); protected readonly text = signal(''); protected readonly busy = signal(false); protected readonly error = signal('');
   private conversationId: string | null = null; private currentExec: string | null = null; private timer: ReturnType<typeof setTimeout> | null = null;

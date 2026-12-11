@@ -13,13 +13,14 @@ import { tone, label } from '../core/status';
 /* Team (manager) or all employees (training), scope applied by the server. */
 @Component({
   selector: 'app-employees',
-  imports: [PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented],
+  imports: [PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented, Checkbox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="auth.role() === 'MANAGER' ? 'My team' : 'Employees'" subtitle="Compliance status per person. Open a person for their history and obligations." [loading]="q.loading()" [error]="q.error()">
       <div class="row filters">
         <ui-input label="Search name or email" icon="search" type="search" [(value)]="search" />
         <ui-segmented label="Status" [options]="statuses" [(value)]="status" />
+        <ui-checkbox label="Show inactive" [(value)]="showInactive" />
       </div>
       <ui-panel [flush]="true">
         <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Employees" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
@@ -38,8 +39,9 @@ export class Employees {
     { key: 'managerName', label: 'Manager' }, { key: 'active', label: 'Active', kind: 'bool' }, { key: 'complianceStatus', label: 'Compliance', kind: 'badge' },
   ];
   protected readonly base = computed(() => (this.auth.role() === 'MANAGER' ? '/manager/reports' : '/training/employees'));
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees', { q: this.search(), status: this.status(), page: this.page() }));
-  constructor() { effect(() => { this.search(); this.status(); untracked(() => this.page.set(0)); }); }
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees', { q: this.search(), status: this.status(), activeOnly: !this.showInactive(), page: this.page() }));
+  protected readonly showInactive = signal(false);
+  constructor() { effect(() => { this.search(); this.status(); this.showInactive(); untracked(() => this.page.set(0)); }); }
 }
 
 @Component({
@@ -130,7 +132,7 @@ export class Assignments {
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/assignments', { page: this.page() }));
   protected readonly picked = signal(new Set<string>());
-  protected readonly team = new Query(() => (this.auth.role() === 'MANAGER' ? this.api.get<PageOf<Row>>('/employees', { size: 100 }) : of({ items: [], page: 0, size: 100, total: 0 } as PageOf<Row>)));
+  protected readonly team = new Query(() => (this.auth.role() === 'MANAGER' ? this.api.get<PageOf<Row>>('/employees', { size: 100, activeOnly: true }) : of({ items: [], page: 0, size: 100, total: 0 } as PageOf<Row>)));
   protected toggle(id: string, on: boolean): void { this.picked.update((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; }); }
   protected submit(): void {
     const list = this.isTraining() ? this.values().split(',').map((x) => x.trim()).filter(Boolean) : [...this.picked()];

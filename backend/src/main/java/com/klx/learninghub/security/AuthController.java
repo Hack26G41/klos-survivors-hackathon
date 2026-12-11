@@ -62,17 +62,22 @@ public class AuthController {
         return out;
     }
 
+    static final int REFRESH_GRACE_SECONDS = 30;
+
     @PostMapping("/refresh")
     public Map<String, Object> refresh(HttpServletRequest http, HttpServletResponse res) {
         checkOrigin(http);
         String token = cookieValue(http);
         if (token == null) throw new ApiException(HttpStatus.UNAUTHORIZED, "NO_REFRESH", "No refresh cookie");
         String h = hash(token);
-        var rows = jdbc.queryForList("select id, user_id, role, family_id, revoked_at, expires_at < now() as expired, refresh_hash from user_session where refresh_hash = ? or previous_hash = ?", h, h);
+        var rows = jdbc.queryForList("select id, user_id, role, family_id, revoked_at, expires_at < now() as expired, refresh_hash, (rotated_at is not null and rotated_at > now() - make_interval(secs => ?)) as in_grace from user_session where refresh_hash = ? or previous_hash = ?", REFRESH_GRACE_SECONDS, h, h);
         if (rows.isEmpty()) throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH", "Invalid refresh token");
         var s = rows.get(0);
         UUID family = (UUID) s.get("family_id");
-        if (!h.equals(s.get("refresh_hash")) || s.get("revoked_at") != null) { // replay: revoke the whole family
+        boolean current = h.equals(s.get("refresh_hash"));
+        if (s.get("revoked_at") != null) { clear(res); throw new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED", "Session was signed out"); }
+        // The previous token is accepted for a few seconds (reload during rotation, two tabs). Later reuse is a replay: revoke the family.
+        if (!current && !Boolean.TRUE.equals(s.get("in_grace"))) {
             jdbc.update("update user_session set revoked_at = now() where family_id = ? and revoked_at is null", family);
             clear(res);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "REFRESH_REPLAY", "Refresh token replay detected; session revoked");
@@ -81,9 +86,13 @@ public class AuthController {
         UUID uid = (UUID) s.get("user_id"); String role = (String) s.get("role");
         List<String> roles = jdbc.queryForList("select role from user_role where user_id = ? order by role", String.class, uid);
         if (!roles.contains(role)) throw new ApiException(HttpStatus.UNAUTHORIZED, "SESSION_REVOKED", "Role no longer allowed");
-        String next = newToken();
-        jdbc.update("update user_session set previous_hash = refresh_hash, refresh_hash = ? where id = ?", hash(next), s.get("id"));
-        cookie(res, next, props.refreshTtlHours * 3600);
+        // Only the current token rotates, and only by compare-and-swap. A previous token inside the grace window gets an access
+        // token but no new cookie and no new window, so grace never extends itself; a concurrent rotation that lost the race behaves the same.
+        if (current) {
+            String next = newToken();
+            int n = jdbc.update("update user_session set previous_hash = refresh_hash, refresh_hash = ?, rotated_at = now() where id = ? and refresh_hash = ?", hash(next), s.get("id"), h);
+            if (n == 1) cookie(res, next, props.refreshTtlHours * 3600);
+        }
         UUID eid = jdbc.queryForObject("select employee_id from user_account where id = ?", UUID.class, uid);
         return response(uid, eid, (UUID) s.get("id"), role, roles);
     }

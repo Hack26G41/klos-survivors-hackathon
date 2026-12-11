@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, TemplateRef, computed, contentChild, input, output } from '@angular/core';
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
+import { formatDateTime } from '../core/validators';
 import { label, tone } from '../core/status';
 import { Badge, Button, Table, TableColumn } from '../ui';
 
 export interface GridCol extends TableColumn<Record<string, unknown>> {
-  kind?: 'text' | 'badge' | 'date' | 'num' | 'eur' | 'bool' | 'mono' | 'rate';
+  kind?: 'text' | 'badge' | 'date' | 'num' | 'eur' | 'bool' | 'mono' | 'rate' | 'datetime';
 }
 export type Row = Record<string, unknown>;
 
@@ -29,6 +30,7 @@ export type Row = Record<string, unknown>;
         @switch (kindOf(key)) {
           @case ('badge') { <ui-badge [tone]="toneOf(value)">{{ labelOf(value) }}</ui-badge> }
           @case ('date') { {{ value ? (value | date: 'yyyy-MM-dd') : '—' }} }
+          @case ('datetime') { <time [attr.datetime]="value" [title]="value">{{ fmtTime(value) }}</time> }
           @case ('num') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-1') }} }
           @case ('eur') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-2') + ' €' }} }
           @case ('rate') { {{ value ?? '—' }} }
@@ -62,6 +64,7 @@ export class Grid {
     ...(this.actionsTpl() ? [{ key: '_actions', label: 'Actions', align: 'end' as const }] : []),
   ]);
   protected kindOf(key: string): string { return this.cols().find((c) => c.key === key)?.kind ?? 'text'; }
+  protected fmtTime(v: unknown): string { return formatDateTime(v as string); }
   protected toneOf(v: unknown) { return tone(String(v)); }
   protected labelOf(v: unknown) { return label(v as string); }
 }

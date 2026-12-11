@@ -74,6 +74,7 @@ public class LearningController {
         Snapshot s = data.get();
         Course course = b.courseId() == null ? null : s.courses.get(b.courseId());
         if (course == null) throw ApiException.invalid("UNKNOWN_COURSE", "Course not found");
+        if (course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be used");
         if (!course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course is not active");
         String type = b.type() == null ? "MANDATORY" : b.type();
         if (!List.of("MANDATORY", "RECOMMENDED").contains(type)) throw ApiException.invalid("BAD_TYPE", "type must be MANDATORY or RECOMMENDED");
@@ -159,6 +160,7 @@ public class LearningController {
                 for (Assignment a : pending) if (want.remove(a.id().toString())) chosen.add(a);
                 if (!want.isEmpty()) throw ApiException.notFound();     // somebody else's or unknown recommendation id
             }
+            for (Assignment a : chosen) { Course cc = s.courses.get(a.courseId()); if (cc != null && cc.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "A recommended offer is suspended and cannot be accepted"); }
             List<UUID> enrolments = new ArrayList<>();
             tx.executeWithoutResult(st -> {
                 for (Assignment a : chosen) {
@@ -183,6 +185,7 @@ public class LearningController {
         return idem.run(c, "enrol", key, b, () -> {
             Course course = b.courseId() == null ? null : data.get().courses.get(b.courseId());
             if (course == null) throw ApiException.notFound();
+            if (course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be used");
             if (!course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course is not active");
             if (course.cost() == null || course.cost().signum() != 0) throw ApiException.invalid("COURSE_NOT_FREE", "Only free courses allow self-enrolment; submit a training request instead");
             Integer dup = jdbc.queryForObject("select count(*) from training_assignment where employee_id = ? and course_id = ? and type = 'VOLUNTARY' and state = 'ACTIVE'", Integer.class, c.employeeId(), b.courseId());

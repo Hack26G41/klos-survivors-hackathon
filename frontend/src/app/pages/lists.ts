@@ -62,17 +62,17 @@ export class Compliance {
   imports: [PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Button, DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page [title]="title()" subtitle="Every rate shows numerator and denominator; unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()">
+    <app-page [title]="title()" subtitle="Rates count 'at risk' as compliant, as defined in the spec, and show the split. Unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()">
       <div actions><button ui-button (click)="download()">Export learning CSV</button></div>
       <div class="row">
-        <ui-input label="From" type="text" placeholder="YYYY-MM-DD" [(value)]="from" />
-        <ui-input label="To" type="text" placeholder="YYYY-MM-DD" [(value)]="to" />
+        <ui-input label="From" type="date" [(value)]="from" />
+        <ui-input label="To" type="date" [(value)]="to" />
         <button ui-button variant="primary" (click)="apply()">Apply</button>
       </div>
       @if (q.data(); as k) {
         <app-kpi-grid>
-          <app-kpi label="Employee compliance rate" [value]="rate(k['compliance']?.employeeRate)" [caption]="nd(k['compliance']?.employeeRate)" />
-          <app-kpi label="Obligation compliance rate" [value]="rate(k['compliance']?.obligationRate)" [caption]="nd(k['compliance']?.obligationRate)" />
+          <app-kpi label="Employees compliant or at risk" [value]="rate(k['compliance']?.employeeRate)" [caption]="split(k['compliance']?.employeeRate, k['compliance']?.employeeAtRiskIncluded)" />
+          <app-kpi label="Obligations compliant or at risk" [value]="rate(k['compliance']?.obligationRate)" [caption]="split(k['compliance']?.obligationRate, k['compliance']?.obligationAtRiskIncluded)" />
           <app-kpi label="Implementation rate" [value]="rate(k['implementationRate'])" [caption]="nd(k['implementationRate'])" />
           <app-kpi label="Training requests" [value]="k['trainingRequests']" [caption]="k['approvedRequests'] + ' approved'" />
           <app-kpi label="Active employees" [value]="k['population']?.activeEmployees" />
@@ -101,7 +101,7 @@ export class Analytics {
   protected readonly title = computed(() => (this.auth.role() === 'TRAINING' ? 'Executive view' : 'Team analytics'));
   protected readonly buCols: GridCol[] = [
     { key: 'businessUnit', label: 'Business unit', sortable: true }, { key: 'activeEmployees', label: 'Active', kind: 'num', align: 'end' },
-    { key: 'obl', label: 'Obligation rate', align: 'end' }, { key: 'emp', label: 'Employee rate', align: 'end' },
+    { key: 'obl', label: 'Obligations compliant or at risk', align: 'end' }, { key: 'emp', label: 'Employees compliant or at risk', align: 'end' },
   ];
   protected readonly buRows = computed<Row[]>(() => ((this.q.data()?.['compliance']?.byBusinessUnit ?? []) as any[]).map((b) => ({
     businessUnit: b.businessUnit, activeEmployees: b.activeEmployees,
@@ -111,6 +111,12 @@ export class Analytics {
   protected readonly empBars = computed(() => Object.entries((this.q.data()?.['compliance']?.employeeStatusBreakdown ?? {}) as Record<string, number>).map(([k, v]) => ({ label: k.replace('_', ' ').toLowerCase(), value: v, color: STATUS_COLOR[k] })));
   protected readonly trainBars = computed(() => Object.entries((this.q.data()?.['trainingStatus'] ?? {}) as Record<string, number>).map(([k, v]) => ({ label: k.replace(/([A-Z])/g, ' $1').toLowerCase(), value: v })));
   protected rate(v: any): string { return v && v.available ? `${v.display}%` : 'N/A'; }
+  /** Rates count "at risk" as compliant (FD 357.10 / 371), so the caption shows the split instead of hiding it. */
+  protected split(v: any, atRisk: number | undefined): string {
+    if (!v || !v.available) return 'Not available';
+    const n = atRisk ?? 0;
+    return `${v.numerator - n} compliant + ${n} at risk of ${v.denominator}`;
+  }
   protected nd(v: any): string { return v && v.available ? `${v.numerator} / ${v.denominator}` : 'Not available'; }
   protected download(): void { void this.api.download('/reports/learning', 'learning.csv', { from: this.from(), to: this.to() }); }
   protected apply(): void { this.applied.set({ from: this.from(), to: this.to() }); }
