@@ -1,0 +1,42 @@
+{
+  "common": {
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "undo": "Annuler l’action",
+    "resetDefaults": "Rétablir les valeurs par défaut",
+    "steps": {
+      "one": "{n} étape",
+      "other": "{n} étapes"
+    },
+    "toolCalls": {
+      "one": "{n} appel d’outil",
+      "other": "{n} appels d’outils"
+    }
+  },
+  "lang": {
+    "switchTo": "Passer à {lang}"
+  },
+  "shell": {
+    "skip": "Aller au contenu",
+    "mainNav": "Principal",
+    "home": "Accueil",
+    "closeMenu": "Fermer le menu",
+    "openMenu": "Ouvrir le menu",
+    "search": "Rechercher",
+    "notifications": "Notifications",
+    "toLight": "Passer au thème clair",
+    "toDark": "Passer au thème sombre"
+  },
+  "ui": {
+    "loading": "Chargement",
+    "options": "Options",
+    "closeDialog": "Fermer la fenêtre",
+    "notifications": "Notifications",
+    "dismiss": "Fermer la notification",
+    "table": "Tableau",
+    "noRows": "Aucune ligne à afficher.",
+    "sections": "Sections",
+    "emptyHeading": "Rien à afficher pour l’instant",
+    "progress": "Progression"
+  }
+}

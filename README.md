@@ -70,3 +70,7 @@ Read [`docs/acceptance/execution-report.md`](docs/acceptance/execution-report.md
 ## QA pass 1
 
 See [docs/CHANGELOG-qa-pass-1.md](docs/CHANGELOG-qa-pass-1.md) for the per-item fixes and the open product decisions (items 11, 14, 15). Run `npm test` in `frontend/` for the Vitest specs and `./mvnw test` in `backend/` for the Java tests.
+
+## Phase 1 (bug fixes)
+
+See [docs/CHANGELOG-phase-1.md](docs/CHANGELOG-phase-1.md) and the manual QA script in [docs/qa/manual-test-script.md](docs/qa/manual-test-script.md). The app now has a language selector (EN, FR, PT); add strings with `tx('...')` and translate them in `frontend/src/i18n/msg.*.json`.

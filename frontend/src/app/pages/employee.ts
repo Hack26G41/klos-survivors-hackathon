@@ -1,3 +1,4 @@
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Act, idemKey } from '../core/act';
@@ -12,7 +13,7 @@ import { label, tone } from '../core/status';
 
 @Component({
   selector: 'app-employee-dashboard',
-  imports: [PageFrame, Panel, Kpi, KpiGrid, Grid, Badge, RouterLink, Button],
+  imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Grid, Badge, RouterLink, Button, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="My dashboard" subtitle="Your obligations, deadlines and status as of the reference date." [loading]="q.loading()" [error]="q.error()">
@@ -23,25 +24,46 @@ import { label, tone } from '../core/status';
           <app-kpi label="At risk" [value]="d['obligationCounts']?.atRisk ?? 0" />
           <app-kpi label="Non-compliant" [value]="d['obligationCounts']?.nonCompliant ?? 0" />
         </app-kpi-grid>
-        <ui-panel heading="Upcoming and overdue" [subheading]="shownLabel(d)" [flush]="true">
-          <app-grid [cols]="cols" [rows]="d['deadlines'] ?? []" caption="Obligations and deadlines" emptyText="You have no obligations." [page]="0" [size]="200" [total]="0" />
+        <ui-panel heading="Needs your attention" [subheading]="shownLabel(d)" [flush]="true">
+          <app-grid [cols]="cols" [rows]="d['deadlines'] ?? []" caption="Obligations needing attention" emptyText="Nothing needs your attention." [actionsTpl]="act"
+            [page]="page()" [size]="size()" [total]="d['deadlinesTotal'] ?? 0" (pageChange)="page.set($event)" />
+          @if ((d['deadlinesTotal'] ?? 0) > 10) {
+            <div class="more"><button ui-button size="sm" (click)="toggleAll()">{{ showAll() ? 'Show 10 per page' : 'Show all ' + d['deadlinesTotal'] }}</button></div>
+          }
         </ui-panel>
-        @if (hidden(d) > 0) { <p class="ref">The cards count all {{ d['obligationTotal'] }} obligations. The list shows the {{ shown(d) }} not yet completed (soonest deadline first); the other {{ hidden(d) }} are completed or have no open deadline. See <a routerLink="/employee/training">My training</a> for everything.</p> }
-        <div class="row"><a ui-button routerLink="/employee/catalogue">Browse catalogue</a><a ui-button routerLink="/employee/assistant">Ask the assistant</a></div>
+        <p class="ref">Cards and list use the same rule: every non-compliant or at-risk obligation is listed, most urgent first, with the nearest upcoming deadline on top.
+          Completed items ({{ done(d) }} of {{ d['obligationTotal'] }} obligations) are in <a routerLink="/employee/training">{{ 'My training' | tx }}</a>.</p>
+        <div class="row"><a ui-button routerLink="/employee/catalogue">{{ 'Browse catalogue' | tx }}</a><a ui-button routerLink="/employee/assistant">{{ 'Ask the assistant' | tx }}</a></div>
       }
     </app-page>
+    <ng-template #act let-r>
+      @if (r['course']; as c) {
+        @if (c.orderable && c.free) { <button ui-button size="sm" variant="soft" (click)="enrol(c)">{{ 'Enrol' | tx }}</button> }
+        @else if (c.orderable) { <button ui-button size="sm" variant="primary" (click)="request(c)">{{ 'Request' | tx }}</button> }
+        @else { <a ui-button size="sm" [routerLink]="'/employee/catalogue'" [queryParams]="{ q: c.title }">{{ 'View course' | tx }}</a> }
+      } @else { <a ui-button size="sm" routerLink="/employee/certifications">{{ 'View' | tx }}</a> }
+    </ng-template>
+    <app-request-dialog [(open)]="reqOpen" [courseId]="sel()?.id ?? ''" [courseTitle]="sel()?.title ?? ''" (done)="q.reload()" />
   `,
-  styles: `.ref { color: var(--ink-3); font-size: 13.5px; }`,
+  styles: `.ref { color: var(--ink-3); font-size: 13.5px; } .more { padding: 10px 16px; }`,
 })
 export class EmployeeDashboard {
-  private readonly api = inject(Api);
+  private readonly api = inject(Api); private readonly acts = inject(Act);
   protected readonly tone = tone; protected readonly label = label;
-  protected shown(d: Record<string, any>): number { return (d['deadlines'] ?? []).length; }
-  protected hidden(d: Record<string, any>): number { return Math.max(0, (d['obligationTotal'] ?? 0) - this.shown(d)); }
-  protected shownLabel(d: Record<string, any>): string { return `Showing ${this.shown(d)} of ${d['obligationTotal'] ?? 0} obligations — those not yet completed`; }
-  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/dashboards'));
+  protected readonly page = signal(0); protected readonly showAll = signal(false);
+  protected readonly size = computed(() => (this.showAll() ? 200 : 10));
+  protected readonly reqOpen = signal(false); protected readonly sel = signal<{ id: string; title: string } | null>(null);
+  protected done(d: Record<string, any>): number { return Math.max(0, (d['obligationTotal'] ?? 0) - (d['deadlinesTotal'] ?? 0)); }
+  protected shownLabel(d: Record<string, any>): string {
+    const total = d['deadlinesTotal'] ?? 0, n = (d['deadlines'] ?? []).length;
+    return total === 0 ? 'Nothing is overdue or at risk' : `Showing ${n} of ${total} non-compliant, at-risk or open obligations`;
+  }
+  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/dashboards', { page: this.page(), size: this.size() }));
+  protected toggleAll(): void { this.page.set(0); this.showAll.update((v) => !v); }
+  protected enrol(c: { id: string }): void { this.acts.run(this.api.post('/enrolments', { courseId: c.id }, idemKey()), 'Enrolled', () => this.q.reload()); }
+  protected request(c: { id: string; title: string }): void { this.sel.set({ id: c.id, title: c.title }); this.reqOpen.set(true); }
   protected readonly cols: GridCol[] = [
-    { key: 'title', label: 'Obligation' }, { key: 'kind', label: 'Kind' }, { key: 'deadline', label: 'Deadline', kind: 'date', sortable: true },
+    { key: 'title', label: 'Obligation' }, { key: 'kind', label: 'Kind' }, { key: 'deadline', label: 'Deadline', kind: 'date' },
     { key: 'trainingStatus', label: 'Training', kind: 'badge' }, { key: 'compliance', label: 'Compliance', kind: 'badge' },
   ];
 }
@@ -69,14 +91,14 @@ export class MyTraining {
 
 @Component({
   selector: 'app-recommendations',
-  imports: [PageFrame, Panel, Grid, Button],
+  imports: [Tx, PageFrame, Panel, Grid, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Recommendations" subtitle="Courses recommended to you. Accepting one adds it to your plan." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button variant="primary" (click)="accept(true)" [disabled]="!(q.data()?.items?.length)">Accept all</button></div>
+      <div actions><button ui-button variant="primary" (click)="accept(true)" [disabled]="!(q.data()?.items?.length)">{{ 'Accept all' | tx }}</button></div>
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Recommendations" emptyText="No recommendations right now." [actionsTpl]="act" [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
-    <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="accept(false, r['id'])">Accept</button></ng-template>
+    <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="accept(false, r['id'])">{{ 'Accept' | tx }}</button></ng-template>
   `,
 })
 export class Recommendations {
@@ -90,11 +112,11 @@ export class Recommendations {
 
 @Component({
   selector: 'app-requests',
-  imports: [PageFrame, Panel, Grid, Button, RequestDialog],
+  imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()">
- <div actions><button ui-button variant="primary" (click)="open.set(true)">New request</button></div>
+ <div actions><button ui-button variant="primary" (click)="open.set(true)">{{ 'New request' | tx }}</button></div>
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" emptyText="You have not made any requests. Start from the catalogue." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
     </app-page>
     <app-request-dialog [(open)]="open" (done)="q.reload()" />
@@ -114,16 +136,16 @@ export class Requests {
 /* Certifications: employees register; Training validates. */
 @Component({
   selector: 'app-certifications',
-  imports: [PageFrame, Panel, Grid, Button, Modal, Input, Checkbox],
+  imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Input, Checkbox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Certifications" [subtitle]="training() ? 'Validate or reject certification evidence.' : 'Register certifications with evidence so renewals can be tracked.'" [loading]="q.loading()" [error]="q.error()">
-      @if (!training()) { <div actions><button ui-button variant="primary" (click)="open.set(true)">Register certification</button></div> }
+      @if (!training()) { <div actions><button ui-button variant="primary" (click)="open.set(true)">{{ 'Register certification' | tx }}</button></div> }
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Certifications" [actionsTpl]="training() ? act : null" emptyText="No certifications." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
     </app-page>
     <ng-template #act let-r>
       @if (r['validationState'] === 'PENDING') {
-        <div class="row"><button ui-button size="sm" variant="primary" (click)="validate(r, 'VALIDATED')">Validate</button><button ui-button size="sm" variant="danger" (click)="validate(r, 'REJECTED')">Reject</button></div>
+        <div class="row"><button ui-button size="sm" variant="primary" (click)="validate(r, 'VALIDATED')">{{ 'Validate' | tx }}</button><button ui-button size="sm" variant="danger" (click)="validate(r, 'REJECTED')">{{ 'Reject' | tx }}</button></div>
       }
     </ng-template>
     <ui-modal [(open)]="open" heading="Register certification" width="560px">
@@ -135,7 +157,7 @@ export class Requests {
         <ui-checkbox label="Relevant to my role" [(value)]="f.relevant" />
         <button type="submit" hidden></button>
       </form>
-      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">Register</button></div>
+      <div footer><button ui-button variant="ghost" (click)="open.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">{{ 'Register' | tx }}</button></div>
     </ui-modal>
   `,
 })

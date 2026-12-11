@@ -1,3 +1,4 @@
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -19,7 +20,7 @@ const REQ_COLS: GridCol[] = [
 /** Manager / Training / Finance approval queue. The server enforces stage, scope and optimistic version; this only presents it. */
 @Component({
   selector: 'app-approvals',
-  imports: [PageFrame, Grid, Tabs, Button, Modal, Textarea, Panel, RouterLink],
+  imports: [Tx, PageFrame, Grid, Tabs, Button, Modal, Textarea, Panel, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Approvals" [subtitle]="subtitle()" [loading]="queue.loading()" [error]="queue.error()">
@@ -37,15 +38,15 @@ const REQ_COLS: GridCol[] = [
     </app-page>
     <ng-template #act let-r>
       <div class="row">
-        @if (auth.role() === 'FINANCE') { <a ui-button size="sm" variant="ghost" [routerLink]="['/finance/approvals', r['id']]">Details</a> }
-        <button ui-button size="sm" variant="primary" (click)="open(r, 'APPROVED')">Approve</button>
-        <button ui-button size="sm" variant="danger" (click)="open(r, 'REJECTED')">Reject</button>
+        @if (auth.role() === 'FINANCE') { <a ui-button size="sm" variant="ghost" [routerLink]="['/finance/approvals', r['id']]">{{ 'Details' | tx }}</a> }
+        <button ui-button size="sm" variant="primary" (click)="open(r, 'APPROVED')">{{ 'Approve' | tx }}</button>
+        <button ui-button size="sm" variant="danger" (click)="open(r, 'REJECTED')">{{ 'Reject' | tx }}</button>
       </div>
     </ng-template>
     <ui-modal [(open)]="dlg" [heading]="(decision() === 'APPROVED' ? 'Approve ' : 'Reject ') + (target()?.['id'] ?? '')" description="Your decision is recorded in the audit log.">
       <ui-textarea label="Comment (optional)" [rows]="3" [(value)]="comment" />
       <div footer>
-        <button ui-button variant="ghost" (click)="dlg.set(false)">Cancel</button>
+        <button ui-button variant="ghost" (click)="dlg.set(false)">{{ 'Cancel' | tx }}</button>
         <button ui-button [variant]="decision() === 'APPROVED' ? 'primary' : 'danger'" [loading]="busy()" (click)="submit()">Confirm {{ decision() === 'APPROVED' ? 'approval' : 'rejection' }}</button>
       </div>
     </ui-modal>
@@ -90,11 +91,11 @@ export class Approvals {
 
 @Component({
   selector: 'app-request-detail',
-  imports: [PageFrame, Panel, Badge, DatePipe, DecimalPipe, RouterLink, Button],
+  imports: [Tx, PageFrame, Panel, Badge, DatePipe, DecimalPipe, RouterLink, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="'Request ' + id()" subtitle="Cost, justification and prior decisions." [loading]="q.loading()" [error]="q.error()">
-      <div actions><a ui-button routerLink="/finance/approvals">Back to queue</a></div>
+      <div actions><a ui-button routerLink="/finance/approvals">{{ 'Back to queue' | tx }}</a></div>
       @if (q.data(); as r) {
         <ui-panel heading="Summary">
           <dl class="dl">

@@ -1,3 +1,5 @@
+import { mapServerErrors, validateConfig, validateDateRange, validateIfcamDate } from '../core/validators';
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { of } from 'rxjs';
@@ -15,28 +17,29 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
 /* ------------------------------------------------------------ Imports */
 @Component({
   selector: 'app-imports',
-  imports: [PageFrame, Panel, Grid, Button, Modal, Select],
+  imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Select],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Imports" subtitle="Load source files in dependency order. Re-importing the same file is a no-op; rejected rows are listed as diagnostics." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button variant="primary" [loading]="running()" (click)="runAll()">Run all from data folder</button></div>
+      <div actions><button ui-button variant="primary" [loading]="running()" (click)="runAll()">{{ 'Run all from data folder' | tx }}</button></div>
       <ui-panel heading="Upload a file" subheading="Choose the source it represents. Files stay on the server; nothing is committed to Git.">
         <div class="row up">
           <ui-select label="Source" [options]="adapterOptions()" [(value)]="adapter" />
           <label class="file"><span class="visually-hidden">File</span><input type="file" (change)="pick($event)" accept=".csv,.xlsx" /></label>
-          <button ui-button [disabled]="!file() || !adapter()" [loading]="uploading()" (click)="upload()">Upload and import</button>
+          <button ui-button [disabled]="!file() || !adapter()" [loading]="uploading()" (click)="upload()">{{ 'Upload and import' | tx }}</button>
         </div>
+        @if (!file() || !adapter()) { <p class="muted">{{ 'Choose a source and a file to enable the upload.' | tx }}</p> }
       </ui-panel>
       <ui-panel heading="Import runs" [flush]="true">
         <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Import jobs" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
       </ui-panel>
     </app-page>
-    <ng-template #act let-r>@if (+(r['rowsRejected'] ?? 0) > 0 || +(r['diagnostics'] ?? 0) > 0) { <button ui-button size="sm" (click)="diag(r)">Diagnostics</button> }</ng-template>
+    <ng-template #act let-r>@if (+(r['rowsRejected'] ?? 0) > 0 || +(r['diagnostics'] ?? 0) > 0) { <button ui-button size="sm" (click)="diag(r)">{{ 'Diagnostics' | tx }}</button> }</ng-template>
     <ui-modal [(open)]="dOpen" [heading]="'Diagnostics: ' + (sel()?.['adapter'] ?? '')" width="760px">
       <app-grid [cols]="dCols" [rows]="d.data()?.items ?? []" caption="Diagnostics" emptyText="No diagnostics." [page]="0" [size]="100" [total]="0" />
     </ui-modal>
   `,
-  styles: `.up { align-items: flex-end; flex-wrap: wrap; }`,
+  styles: `.up { align-items: flex-end; flex-wrap: wrap; } .muted { color: var(--ink-3); font-size: 13px; margin-top: 8px; }`,
 })
 export class Imports {
   private readonly api = inject(Api); private readonly acts = inject(Act);
@@ -67,23 +70,23 @@ export class Imports {
 /* -------------------------------------------------------------- IFCAM */
 @Component({
   selector: 'app-ifcam',
-  imports: [PageFrame, Panel, Grid, Button, RouterLink, Input],
+  imports: [Tx, PageFrame, Panel, Grid, Button, RouterLink, Input],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="IFCAM synchronization" subtitle="Reconcile the previous IFCAM directory with HR. Produces the directory CSV and a Change Report." [loading]="q.loading()" [error]="q.error()">
       <ui-panel heading="Run a synchronization" subheading="The same inputs and reference date return the existing run instead of creating a duplicate.">
         <div class="row up">
-          <ui-input label="Reference date (optional, YYYY-MM-DD)" [(value)]="refDate" />
-          <button ui-button variant="primary" [loading]="busy()" (click)="run()">Run synchronization</button>
+          <ui-input label="Reference date (optional)" type="date" [(value)]="refDate" [error]="dateError()" />
+          <button ui-button variant="primary" [loading]="busy()" (click)="run()">{{ 'Run synchronization' | tx }}</button>
         </div>
       </ui-panel>
       <ui-panel heading="Runs" [flush]="true"><app-grid [cols]="cols" [rows]="rows()" caption="IFCAM synchronization runs" [actionsTpl]="act" emptyText="No runs yet." [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
     <ng-template #act let-r>
       <div class="row">
-        <a ui-button size="sm" [routerLink]="['/training/ifcam', r['id'], 'changes']">Changes</a>
-        <button ui-button size="sm" (click)="dl(r, 'directory.csv')">Directory CSV</button>
-        <button ui-button size="sm" (click)="dl(r, 'changes.csv')">Change report</button>
+        <a ui-button size="sm" [routerLink]="['/training/ifcam', r['id'], 'changes']">{{ 'Changes' | tx }}</a>
+        <button ui-button size="sm" (click)="dl(r, 'directory.csv')">{{ 'Directory CSV' | tx }}</button>
+        <button ui-button size="sm" (click)="dl(r, 'changes.csv')">{{ 'Change report' | tx }}</button>
       </div>
     </ng-template>
   `,
@@ -99,20 +102,25 @@ export class Ifcam {
   ];
   protected readonly q = new Query(() => this.api.get<Row[]>('/ifcam/synchronizations'));
   protected readonly rows = computed<Row[]>(() => (this.q.data() ?? []).map((r) => ({ ...r, exceptionCount: ((r['exceptions'] as unknown[]) ?? []).length })));
+  protected readonly attempted = signal(false); protected readonly serverError = signal('');
+  protected readonly dateError = computed(() => this.serverError() || (this.attempted() ? validateIfcamDate(this.refDate())['referenceDate'] ?? '' : ''));
   protected run(): void {
+    this.attempted.set(true); this.serverError.set('');
+    if (Object.keys(validateIfcamDate(this.refDate())).length) return;      // blocked until valid
     this.busy.set(true);
-    this.acts.run(this.api.post('/ifcam/synchronizations', this.refDate() ? { referenceDate: this.refDate() } : {}), 'Synchronization complete', () => { this.busy.set(false); this.q.reload(); }, () => this.busy.set(false));
+    this.acts.run(this.api.post('/ifcam/synchronizations', this.refDate() ? { referenceDate: this.refDate() } : {}), 'Synchronization complete', () => { this.busy.set(false); this.q.reload(); },
+      (_m, p) => { this.busy.set(false); this.serverError.set(p.fieldErrors?.['referenceDate'] ?? (p.status === 400 ? 'Enter a valid date.' : '')); });
   }
   protected dl(r: Row, f: string): void { void this.api.download(`/ifcam/synchronizations/${r['id']}/${f}`, `ifcam-${f}`); }
 }
 
 @Component({
   selector: 'app-ifcam-changes',
-  imports: [PageFrame, Panel, Grid, Select, Input, Button, RouterLink],
+  imports: [Tx, PageFrame, Panel, Grid, Select, Input, Button, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Change report" [subtitle]="'Run ' + id() + ' — what changed against the previous directory.'" [loading]="q.loading()" [error]="q.error()">
-      <div actions><a ui-button routerLink="/training/ifcam">Back to runs</a></div>
+      <div actions><a ui-button routerLink="/training/ifcam">{{ 'Back to runs' | tx }}</a></div>
       <div class="row filters">
         <ui-select label="Action" [options]="actions" [(value)]="action" />
         <ui-input label="Field" [(value)]="field" />
@@ -143,17 +151,17 @@ export class IfcamChanges {
 /* -------------------------------------------------------- Configuration */
 @Component({
   selector: 'app-configuration',
-  imports: [PageFrame, Panel, Input, Button, Grid],
+  imports: [Tx, PageFrame, Panel, Input, Button, Grid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Business configuration" subtitle="Changing a value creates a new revision and recalculates compliance. The IFCAM schema and approval stages are fixed." [loading]="q.loading()" [error]="q.error()">
       @if (q.data(); as c) {
         <ui-panel [heading]="'Active revision ' + c['active'].revision" [subheading]="'Recalculation: ' + (c['recalculation']?.status ?? 'n/a')">
-          <form class="grid" (submit)="$event.preventDefault(); save()">
+          <form class="grid" novalidate (submit)="$event.preventDefault(); save()">
             @for (k of fields; track k.key) {
-              <ui-input [label]="k.label" [(value)]="form[k.key]" [error]="fe()[k.key] ?? ''" [hint]="k.hint ?? ''" />
+              <ui-input [label]="k.label" [type]="k.type" [(value)]="form[k.key]" [error]="shown()[k.key] ?? ''" [hint]="k.hint ?? ''" />
             }
-            <div class="full row"><button ui-button variant="primary" type="submit" [loading]="busy()">Save as new revision</button><button ui-button type="button" (click)="reset()">Reset form</button></div>
+            <div class="full row"><button ui-button variant="primary" type="submit" [loading]="busy()">{{ 'Save as new revision' | tx }}</button><button ui-button type="button" (click)="reset()">{{ 'Reset form' | tx }}</button></div>
           </form>
         </ui-panel>
         <ui-panel heading="Fixed contract" subheading="Not editable">
@@ -170,12 +178,15 @@ export class Configuration {
   private readonly api = inject(Api); private readonly acts = inject(Act);
   protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
   protected readonly fields = [
-    { key: 'referenceDate', label: 'Reference date' }, { key: 'intervalStart', label: 'Interval start' }, { key: 'intervalEnd', label: 'Interval end' },
-    { key: 'shortHours', label: 'Short course threshold (hours)' }, { key: 'warningShortDays', label: 'Warning days — short courses' },
-    { key: 'warningLongDays', label: 'Warning days — long courses' }, { key: 'warningCertDays', label: 'Warning days — certifications' },
-    { key: 'initialDeadlineDays', label: 'Initial deadline (days)' }, { key: 'reminderDays', label: 'Reminder interval (days)' },
-    { key: 'trainingApproverEmail', label: 'Training approver email', hint: 'Empty = any Training user' }, { key: 'financeApproverEmail', label: 'Finance approver email', hint: 'Empty = any Finance user' },
+    { key: 'referenceDate', label: 'Reference date', type: 'date' as const }, { key: 'intervalStart', label: 'Interval start', type: 'date' as const }, { key: 'intervalEnd', label: 'Interval end', type: 'date' as const },
+    { key: 'shortHours', label: 'Short course threshold (hours)', type: 'number' as const }, { key: 'warningShortDays', label: 'Warning days — short courses', type: 'number' as const },
+    { key: 'warningLongDays', label: 'Warning days — long courses', type: 'number' as const }, { key: 'warningCertDays', label: 'Warning days — certifications', type: 'number' as const },
+    { key: 'initialDeadlineDays', label: 'Initial deadline (days)', type: 'number' as const }, { key: 'reminderDays', label: 'Reminder interval (days)', type: 'number' as const },
+    { key: 'trainingApproverEmail', label: 'Training approver email', hint: 'Empty = any Training user', type: 'email' as const }, { key: 'financeApproverEmail', label: 'Finance approver email', hint: 'Empty = any Finance user', type: 'email' as const },
   ];
+  protected readonly attempted = signal(false);
+  protected readonly clientErrors = computed(() => { const v: Record<string, string> = {}; for (const f of this.fields) v[f.key] = this.form[f.key](); return validateConfig(v); });
+  protected readonly shown = computed(() => ({ ...(this.attempted() ? this.clientErrors() : {}), ...this.fe() }));
   protected readonly form: Record<string, ReturnType<typeof signal<string>>> = Object.fromEntries(this.fields.map((f) => [f.key, signal('')]));
   protected readonly cols: GridCol[] = [
     { key: 'revision', label: 'Rev', kind: 'num', align: 'end' }, { key: 'active', label: 'Active', kind: 'bool' }, { key: 'referenceDate', label: 'Reference date' },
@@ -187,6 +198,8 @@ export class Configuration {
   private fill(a: Record<string, unknown>): void { for (const f of this.fields) this.form[f.key].set(a[f.key] == null ? '' : String(a[f.key])); }
   protected reset(): void { const d = this.q.data(); if (d) this.fill(d['active']); }
   protected save(): void {
+    this.attempted.set(true); this.fe.set({});
+    if (Object.keys(this.clientErrors()).length) return;      // blocked until valid
     const body: Record<string, unknown> = { expectedRevision: this.q.data()!['active'].revision };
     for (const f of this.fields) {
       const v = this.form[f.key]().trim();
@@ -195,7 +208,8 @@ export class Configuration {
       else body[f.key] = v;
     }
     this.busy.set(true); this.fe.set({});
-    this.acts.run(this.api.put('/configuration', body), 'Configuration saved and compliance recalculated', () => { this.busy.set(false); this.q.reload(); }, () => { this.busy.set(false); });
+    this.acts.run(this.api.put('/configuration', body), 'Configuration saved and compliance recalculated', () => { this.busy.set(false); this.attempted.set(false); this.q.reload(); },
+      (_m, p) => { this.busy.set(false); this.fe.set(mapServerErrors(p.fieldErrors, this.fields.map((f) => f.key))); });
   }
 }
 
@@ -226,15 +240,15 @@ export class Audit {
 /* ------------------------------------------------------------- Reports */
 @Component({
   selector: 'app-reports',
-  imports: [PageFrame, Panel, Button, Input],
+  imports: [Tx, PageFrame, Panel, Button, Input],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Reports" subtitle="CSV exports. Text cells that start with a formula character are neutralised.">
       <ui-panel heading="Learning activity" subheading="Hours, participations and completion per employee in the interval.">
-        <div class="row up"><ui-input label="From" [(value)]="from" /><ui-input label="To" [(value)]="to" /><button ui-button variant="primary" (click)="learning()">Download CSV</button></div>
+        <div class="row up"><ui-input label="From" type="date" [(value)]="from" [error]="shown()['from'] ?? ''" /><ui-input label="To" type="date" [(value)]="to" [error]="shown()['to'] ?? ''" /><button ui-button variant="primary" (click)="learning()">{{ 'Download CSV' | tx }}</button></div>
       </ui-panel>
       <ui-panel heading="Compliance" subheading="Every obligation with its computed status.">
-        <button ui-button variant="primary" (click)="compliance()">Download CSV</button>
+        <button ui-button variant="primary" (click)="compliance()">{{ 'Download CSV' | tx }}</button>
       </ui-panel>
     </app-page>
   `,
@@ -243,7 +257,13 @@ export class Audit {
 export class Reports {
   private readonly api = inject(Api);
   protected readonly from = signal(''); protected readonly to = signal('');
-  protected learning(): void { void this.api.download('/reports/learning', 'learning.csv', { from: this.from(), to: this.to() }); }
+  protected readonly attempted = signal(false);
+  protected readonly shown = computed(() => (this.attempted() ? validateDateRange(this.from(), this.to()) : {}));
+  protected learning(): void {
+    this.attempted.set(true);
+    if (Object.keys(validateDateRange(this.from(), this.to())).length) return;      // blocked until valid
+    void this.api.download('/reports/learning', 'learning.csv', { from: this.from(), to: this.to() });
+  }
   protected compliance(): void { void this.api.download('/reports/compliance', 'compliance.csv'); }
 }
 void [DatePipe, RouterLink, Badge, Modal, Select, tone];

@@ -58,3 +58,70 @@ describe('item 19: audit time', () => {
   it('shows date and time', () => expect(formatDateTime('2026-12-11T20:09:59.594Z', 'en-GB')).toMatch(/\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}:\d{2}/));
   it('handles empty and invalid input', () => { expect(formatDateTime(null)).toBe('—'); expect(formatDateTime('nope')).toBe('nope'); });
 });
+
+import { validateAssignment, validateConfig, validateCourse, validateDateRange, validateIfcamDate, validateLogin, isUrl, isIsoDate } from './validators';
+
+describe('item 1.1a: course form', () => {
+  const ok = { title: 'T', provider: 'IFCAM', category: 'Mgmt', durationHours: '2', costEur: '0', url: '' };
+  it('accepts a complete form and an empty optional URL', () => expect(validateCourse(ok)).toEqual({}));
+  it('flags every missing field with an inline message', () => {
+    const e = validateCourse({ title: '', provider: '', category: '', durationHours: '', costEur: '', url: '' });
+    expect(Object.keys(e).sort()).toEqual(['category', 'costEur', 'durationHours', 'provider', 'title']);
+  });
+  it('rejects negative numbers and malformed URLs', () => {
+    expect(validateCourse({ ...ok, durationHours: '-1' })['durationHours']).toBeTruthy();
+    expect(validateCourse({ ...ok, costEur: '-0.5' })['costEur']).toBeTruthy();
+    expect(validateCourse({ ...ok, url: 'not a url' })['url']).toBeTruthy();
+    expect(validateCourse({ ...ok, url: 'ftp://x.y' })['url']).toBeTruthy();
+    expect(validateCourse({ ...ok, url: 'https://example.com/a?b=1' })).toEqual({});
+  });
+  it('url and date helpers', () => { expect(isUrl('http://a.b')).toBe(true); expect(isIsoDate('2026-02-30')).toBe(false); expect(isIsoDate('2026-02-28')).toBe(true); });
+});
+
+describe('item 1.1b: assignment form', () => {
+  const ok = { courseId: 'C1', type: 'MANDATORY', targetDate: '2027-01-01', today: '2026-12-11', targetCount: 2 };
+  it('accepts a valid mandatory assignment', () => expect(validateAssignment(ok)).toEqual({}));
+  it('requires a course and at least one target', () => {
+    const e = validateAssignment({ ...ok, courseId: '', targetCount: 0 });
+    expect(e['courseId']).toBeTruthy(); expect(e['targets']).toBeTruthy();
+  });
+  it('requires a target date for Mandatory, today or later', () => {
+    expect(validateAssignment({ ...ok, targetDate: '' })['targetDate']).toBeTruthy();
+    expect(validateAssignment({ ...ok, targetDate: '2026-12-10' })['targetDate']).toMatch(/today or later/);
+    expect(validateAssignment({ ...ok, targetDate: '2026-12-11' })).toEqual({});
+  });
+  it('does not need a date for Recommended', () => expect(validateAssignment({ ...ok, type: 'RECOMMENDED', targetDate: '' })).toEqual({}));
+});
+
+describe('item 1.1c: IFCAM date', () => {
+  it('allows empty and real dates only', () => {
+    expect(validateIfcamDate('')).toEqual({});
+    expect(validateIfcamDate('2026-12-10')).toEqual({});
+    expect(validateIfcamDate('2026-13-45')['referenceDate']).toBeTruthy();
+    expect(validateIfcamDate('tomorrow')['referenceDate']).toBeTruthy();
+  });
+});
+
+describe('item 1.1d: configuration', () => {
+  const ok = { referenceDate: '2026-12-10', intervalStart: '2026-01-01', intervalEnd: '2026-12-31', shortHours: '2', warningShortDays: '5', warningLongDays: '30', warningCertDays: '60', initialDeadlineDays: '30', reminderDays: '7', trainingApproverEmail: '', financeApproverEmail: 'a@b.co' };
+  it('accepts a valid configuration', () => expect(validateConfig(ok)).toEqual({}));
+  it('rejects negative or non-numeric numbers', () => {
+    expect(validateConfig({ ...ok, warningShortDays: '-1' })['warningShortDays']).toBeTruthy();
+    expect(validateConfig({ ...ok, reminderDays: 'x' })['reminderDays']).toBeTruthy();
+    expect(validateConfig({ ...ok, shortHours: '0' })['shortHours']).toMatch(/greater than 0/);
+  });
+  it('rejects an interval end before its start', () => expect(validateConfig({ ...ok, intervalEnd: '2025-12-31' })['intervalEnd']).toMatch(/before/));
+  it('validates optional emails', () => {
+    expect(validateConfig({ ...ok, trainingApproverEmail: 'nope' })['trainingApproverEmail']).toBeTruthy();
+    expect(validateConfig({ ...ok, financeApproverEmail: '' })).toEqual({});
+  });
+});
+
+describe('item 1.1e: other forms', () => {
+  it('date ranges', () => {
+    expect(validateDateRange('', '')).toEqual({});
+    expect(validateDateRange('2026-02-01', '2026-01-01')['to']).toBeTruthy();
+    expect(validateDateRange('bad', '')['from']).toBeTruthy();
+  });
+  it('login needs both fields', () => { expect(Object.keys(validateLogin('', '')).sort()).toEqual(['login', 'password']); expect(validateLogin('a', 'b')).toEqual({}); });
+});

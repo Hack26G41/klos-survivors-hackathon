@@ -1,3 +1,4 @@
+import { Tx } from '../core/tx.pipe';
 import { shouldSend } from '../core/validators';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
 import { Api, toProblem } from '../core/api';
@@ -18,11 +19,11 @@ const SUGGESTIONS: Record<string, string[]> = {
 /** Chat with the grounded assistant. Answers are numbers-checked on the server; each shows the tools used and evidence ids. */
 @Component({
   selector: 'app-assistant',
-  imports: [PageFrame, Panel, Textarea, Button, Icon, Badge, Spinner],
+  imports: [Tx, PageFrame, Panel, Textarea, Button, Icon, Badge, Spinner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Assistant" subtitle="Ask about your own scope. Answers come from the same data and permissions as the screens, never from guesses.">
-      <div actions><button ui-button (click)="newChat()">New conversation</button></div>
+      <div actions><button ui-button (click)="newChat()">{{ 'New conversation' | tx }}</button></div>
       <ui-panel>
         <div class="log" role="log" aria-live="polite" aria-label="Conversation" #log>
           @for (m of msgs(); track $index) {
@@ -46,7 +47,7 @@ const SUGGESTIONS: Record<string, string[]> = {
             </div>
           }
           @if (busy()) { <div class="msg"><div class="bubble"><ui-spinner [size]="16" label="Working" /> Working on it…
-            <button ui-button size="sm" variant="ghost" (click)="cancel()">Cancel</button></div></div> }
+            <button ui-button size="sm" variant="ghost" (click)="cancel()">{{ 'Cancel' | tx }}</button></div></div> }
         </div>
         <form class="compose" (submit)="$event.preventDefault(); ask(text())">
           <ui-textarea label="Your question" [rows]="2" [(value)]="text" hint="Enter to send, Shift+Enter for a new line" (keydown)="onKey($event)" />

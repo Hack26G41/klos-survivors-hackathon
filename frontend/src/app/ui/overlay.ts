@@ -33,8 +33,8 @@ import { Icon, IconName } from './icon';
       [style.--w]="width()">
       <header>
         <div>
-          <h2 [id]="id">{{ heading() }}</h2>
-          @if (description()) { <p>{{ description() }}</p> }
+          <h2 [id]="id">{{ tx(heading()) }}</h2>
+          @if (description()) { <p>{{ tx(description()) }}</p> }
         </div>
         <button ui-button variant="ghost" size="sm" [iconOnly]="true" [attr.aria-label]="t('ui.closeDialog')" (click)="open.set(false)">
           <ui-icon name="close" />
@@ -60,6 +60,7 @@ import { Icon, IconName } from './icon';
   `,
 })
 export class Modal {
+  protected readonly tx = inject(I18n).tx;
   private static seq = 0;
   protected readonly id = `ui-modal-${Modal.seq++}`;
   protected readonly t = inject(I18n).t;
@@ -122,8 +123,8 @@ export class ToastService {
         <li class="toast" [attr.data-tone]="t.tone">
           <ui-icon class="ic" [name]="icon(t.tone)" [size]="18" />
           <div class="txt">
-            <p class="title">{{ t.title }}</p>
-            @if (t.text) { <p class="sub">{{ t.text }}</p> }
+            <p class="title">{{ tx(t.title) }}</p>
+            @if (t.text) { <p class="sub">{{ tx(t.text!) }}</p> }
           </div>
           @if (t.action) {
             <button type="button" class="act" (click)="t.action.run(); svc.dismiss(t.id)">{{ t.action.label }}</button>
@@ -155,6 +156,7 @@ export class ToastService {
   `,
 })
 export class ToastHost {
+  protected readonly tx = inject(I18n).tx;
   protected readonly svc = inject(ToastService);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   constructor() {
@@ -190,7 +192,7 @@ export interface TableColumn<T = Record<string, unknown>> {
   template: `
     <div class="wrap">
       <table>
-        <caption class="visually-hidden">{{ caption() || t('ui.table') }}</caption>
+        <caption class="visually-hidden">{{ tx(caption()) || t('ui.table') }}</caption>
         <thead>
           <tr>
             @for (c of columns(); track c.key) {
@@ -198,11 +200,11 @@ export interface TableColumn<T = Record<string, unknown>> {
                 [attr.aria-sort]="sortKey() === c.key ? (sortDir() === 1 ? 'ascending' : 'descending') : null">
                 @if (c.sortable) {
                   <button type="button" class="sort" (click)="sortBy(c.key)">
-                    {{ c.label }}
+                    {{ tx(c.label) }}
                     <ui-icon name="chevronDown" [size]="14" [class.flip]="sortKey() === c.key && sortDir() === 1"
                       [class.idle]="sortKey() !== c.key" />
                   </button>
-                } @else { {{ c.label }} }
+                } @else { {{ tx(c.label) }} }
               </th>
             }
           </tr>
@@ -211,7 +213,7 @@ export interface TableColumn<T = Record<string, unknown>> {
           @for (r of sorted(); track $index) {
             <tr [class.clickable]="clickable()">
               @for (c of columns(); track c.key) {
-                <td [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'">
+                <td [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'" [attr.data-label]="c.key === '_actions' ? null : tx(c.label)">
                   @if (cellTpl()) {
                     <ng-container *ngTemplateOutlet="cellTpl()!; context: { $implicit: r, key: c.key, value: r[c.key] }" />
                   } @else { {{ r[c.key] }} }
@@ -219,7 +221,7 @@ export interface TableColumn<T = Record<string, unknown>> {
               }
             </tr>
           } @empty {
-            <tr><td class="empty" [attr.colspan]="columns().length">{{ emptyText() || t('ui.noRows') }}</td></tr>
+            <tr><td class="empty" [attr.colspan]="columns().length">{{ tx(emptyText()) || t('ui.noRows') }}</td></tr>
           }
         </tbody>
       </table>
@@ -238,7 +240,17 @@ export interface TableColumn<T = Record<string, unknown>> {
     /* Actions stay visible when the table scrolls sideways on narrow screens. */
     .sticky { position: sticky; right: 0; background: var(--paper); box-shadow: -8px 0 8px -8px rgba(0,0,0,.18); white-space: nowrap; }
     tbody tr:hover .sticky { background: var(--brand-softer); }
-    @media (max-width: 1280px) { th, td { padding-left: 10px; padding-right: 10px; } table { font-size: 14px; } }
+    @media (min-width: 801px) and (max-width: 1280px) { th, td { padding-left: 10px; padding-right: 10px; } table { font-size: 14px; } }
+    /* Narrow screens: each row becomes a card with labelled values, so no column (Actions included) is ever hidden. */
+    @media (max-width: 800px) {
+      table, tbody, tr, td { display: block; width: 100%; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody tr { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+      td { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border: 0; text-align: right; }
+      td[data-label]::before { content: attr(data-label); color: var(--ink-3); font-size: 12.5px; font-weight: 600; text-align: left; flex: none; }
+      td.sticky { position: static; box-shadow: none; justify-content: flex-end; background: transparent; }
+      .wrap { overflow-x: visible; }
+    }
     .end { text-align: right; font-variant-numeric: tabular-nums; }
     .sort { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0;
       font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
@@ -249,6 +261,7 @@ export interface TableColumn<T = Record<string, unknown>> {
   `,
 })
 export class Table<T extends Record<string, unknown>> {
+  protected readonly tx = inject(I18n).tx;
   readonly columns = input<TableColumn<T>[]>([]);
   readonly rows = input<T[]>([]);
   protected readonly t = inject(I18n).t;

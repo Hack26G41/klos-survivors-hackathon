@@ -5,10 +5,11 @@ const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: st
   path, canActivate: [roleGuard(role)], loadComponent: () => import('./layout/shell').then((m) => m.Shell),
   children: [{ path: '', pathMatch: 'full', redirectTo: home }, ...children],
 });
-const page = <T>(path: string, load: () => Promise<T>) => ({ path, loadComponent: () => load() as never });
+const page = <T>(path: string, load: () => Promise<T>, title?: string) => ({ path, title: title ?? PAGE_TITLES[path.split('/')[0]], loadComponent: () => load() as never });
+const PAGE_TITLES: Record<string, string> = {'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History'};
 
 export const routes: Routes = [
-  { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login) },
+  { path: 'login', title: 'Sign in', loadComponent: () => import('./pages/login').then((m) => m.Login) },
   // Signed-in "/" goes to the role home; signed-out goes to /login.
   { path: '', pathMatch: 'full', canActivate: [rootGuard], children: [] },
   section('EMPLOYEE', 'employee', 'dashboard', [
@@ -16,7 +17,7 @@ export const routes: Routes = [
     page('training', () => import('./pages/employee').then((m) => m.MyTraining)),
     page('recommendations', () => import('./pages/employee').then((m) => m.Recommendations)),
     page('catalogue', () => import('./pages/catalogue').then((m) => m.Catalogue)),
-    page('requests', () => import('./pages/employee').then((m) => m.Requests)),
+    page('requests', () => import('./pages/employee').then((m) => m.Requests), 'My requests'),
     page('certifications', () => import('./pages/employee').then((m) => m.Certifications)),
     page('paths', () => import('./pages/employee').then((m) => m.Paths)),
     page('access', () => import('./pages/employee').then((m) => m.Access)),
@@ -24,8 +25,8 @@ export const routes: Routes = [
   ]),
   section('MANAGER', 'manager', 'dashboard', [
     page('dashboard', () => import('./pages/manager').then((m) => m.ManagerDashboard)),
-    page('reports', () => import('./pages/people').then((m) => m.Employees)),
-    page('reports/:id', () => import('./pages/people').then((m) => m.EmployeeDetail)),
+    page('reports', () => import('./pages/people').then((m) => m.Employees), 'My team'),
+    page('reports/:id', () => import('./pages/people').then((m) => m.EmployeeDetail), 'Employee'),
     page('assignments', () => import('./pages/people').then((m) => m.Assignments)),
     page('recommendations', () => import('./pages/manager').then((m) => m.Recommend)),
     page('approvals', () => import('./pages/approvals').then((m) => m.Approvals)),
@@ -36,7 +37,7 @@ export const routes: Routes = [
   section('TRAINING', 'training', 'executive', [
     page('executive', () => import('./pages/lists').then((m) => m.Analytics)),
     page('employees', () => import('./pages/people').then((m) => m.Employees)),
-    page('employees/:id', () => import('./pages/people').then((m) => m.EmployeeDetail)),
+    page('employees/:id', () => import('./pages/people').then((m) => m.EmployeeDetail), 'Employee'),
     page('imports', () => import('./pages/training').then((m) => m.Imports)),
     page('ifcam', () => import('./pages/training').then((m) => m.Ifcam)),
     page('ifcam/:id/changes', () => import('./pages/training').then((m) => m.IfcamChanges)),
@@ -57,5 +58,5 @@ export const routes: Routes = [
     page('history', () => import('./pages/finance').then((m) => m.FinanceHistory)),
   ]),
   // Signed-out users are sent to /login; signed-in users see a real 404 page.
-  { path: '**', canActivate: [loggedIn], loadComponent: () => import('./pages/not-found').then((m) => m.NotFound) },
+  { path: '**', title: 'Page not found', canActivate: [loggedIn], loadComponent: () => import('./pages/not-found').then((m) => m.NotFound) },
 ];

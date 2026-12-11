@@ -70,15 +70,8 @@ public class LearningController {
         return idem.run(c, "assign", key, b, () -> doAssign(c, b));
     }
 
-    private Map<String, Object> doAssign(Caller c, AssignBody b) {
-        Snapshot s = data.get();
-        Course course = b.courseId() == null ? null : s.courses.get(b.courseId());
-        if (course == null) throw ApiException.invalid("UNKNOWN_COURSE", "Course not found");
-        if (course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be used");
-        if (!course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course is not active");
-        String type = b.type() == null ? "MANDATORY" : b.type();
-        if (!List.of("MANDATORY", "RECOMMENDED").contains(type)) throw ApiException.invalid("BAD_TYPE", "type must be MANDATORY or RECOMMENDED");
-        if (type.equals("MANDATORY") && b.targetDate() == null) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "TARGET_DATE_REQUIRED", "A mandatory assignment requires a target date", Map.of("targetDate", "required"));
+    /** Who an assignment would reach. Managers: explicit direct reports only. Training: people, or active employees matching BU / team / role. */
+    private Set<UUID> resolveTargets(Caller c, Snapshot s, AssignBody b) {
         Set<UUID> targets = new LinkedHashSet<>();
         if (c.is("MANAGER")) {
             if (b.targets() != null && !b.targets().isEmpty()) throw ApiException.forbidden();      // no group promotion for managers
@@ -104,6 +97,54 @@ public class LearningController {
                 }
             }
         }
+        return targets;
+    }
+
+    public record PreviewBody(String courseId, String type, List<String> employeeIds, List<Target> targets) {}
+
+    /** How many people an assignment would reach, and how many of them already have an identical open assignment. Read-only. */
+    @PostMapping("/assignments/preview")
+    public Map<String, Object> preview(Caller c, @RequestBody PreviewBody b) {
+        c.require("MANAGER", "TRAINING");
+        Snapshot s = data.get();
+        Set<UUID> targets = resolveTargets(c, s, new AssignBody(b.courseId(), b.type(), null, b.employeeIds(), b.targets()));
+        int dup = 0;
+        if (b.courseId() != null && !targets.isEmpty()) {
+            String type = b.type() == null ? "MANDATORY" : b.type();
+            for (UUID u : targets) {
+                Integer n = jdbc.queryForObject("select count(*) from training_assignment where employee_id = ? and course_id = ? and type = ? and state = 'ACTIVE'", Integer.class, u, b.courseId(), type);
+                if (n != null && n > 0) dup++;
+            }
+        }
+        return Map.of("people", targets.size(), "alreadyAssigned", dup, "willCreate", targets.size() - dup);
+    }
+
+    /** Values a Training user can target by group, with how many active employees each reaches. kind = BU, DEPARTMENT or ROLE. */
+    @GetMapping("/assignments/target-values")
+    public List<Map<String, Object>> targetValues(Caller c, @RequestParam String kind, @RequestParam(required = false) String q) {
+        c.require("TRAINING");
+        Snapshot s = data.get();
+        Map<String, Long> counts = new TreeMap<>();
+        for (Emp e : s.employees.values()) {
+            if (!e.active(s.config.referenceDate())) continue;
+            String v = switch (kind.toUpperCase()) { case "BU" -> e.bu(); case "DEPARTMENT" -> e.team(); case "ROLE" -> e.role(); default -> throw ApiException.invalid("BAD_TARGET_KIND", "Unsupported target kind " + kind); };
+            if (v == null || v.isBlank()) continue;
+            if (q != null && !q.isBlank() && !v.toLowerCase().contains(q.toLowerCase())) continue;
+            counts.merge(v, 1L, Long::sum);
+        }
+        return counts.entrySet().stream().limit(50).map(e -> Map.<String, Object>of("value", e.getKey(), "people", e.getValue())).toList();
+    }
+
+    private Map<String, Object> doAssign(Caller c, AssignBody b) {
+        Snapshot s = data.get();
+        Course course = b.courseId() == null ? null : s.courses.get(b.courseId());
+        if (course == null) throw ApiException.invalid("UNKNOWN_COURSE", "Course not found");
+        if (course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be used");
+        if (!course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course is not active");
+        String type = b.type() == null ? "MANDATORY" : b.type();
+        if (!List.of("MANDATORY", "RECOMMENDED").contains(type)) throw ApiException.invalid("BAD_TYPE", "type must be MANDATORY or RECOMMENDED");
+        if (type.equals("MANDATORY") && b.targetDate() == null) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "TARGET_DATE_REQUIRED", "A mandatory assignment requires a target date", Map.of("targetDate", "required"));
+        Set<UUID> targets = resolveTargets(c, s, b);
         if (targets.isEmpty()) throw ApiException.invalid("NO_TARGETS", "No employee matches the selected targets");
         List<UUID> created = new ArrayList<>();
         tx.executeWithoutResult(st -> {

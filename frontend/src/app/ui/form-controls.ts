@@ -46,6 +46,7 @@ const FIELD_STYLES = `
 
 @Directive()
 abstract class ValueControl<T> implements ControlValueAccessor {
+  protected readonly tx = inject(I18n).tx;
   readonly value = model<T>(undefined as T);
   readonly disabled = model(false);
   protected onChange: (v: T) => void = () => {};
@@ -77,21 +78,21 @@ abstract class ValueControl<T> implements ControlValueAccessor {
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => Input), multi: true }],
   template: `
     <div class="ui-field" [class.ui-field--invalid]="!!error()" [class.ui-field--disabled]="disabled()">
-      @if (label()) { <label class="ui-field__label" [for]="id">{{ label() }}</label> }
+      @if (label()) { <label class="ui-field__label" [for]="id">{{ tx(label()) }}</label> }
       <div class="ui-field__box">
         @if (icon()) { <ui-icon [name]="icon()!" [size]="17" /> }
         <input class="ui-field__control" [id]="id" [type]="type()" [name]="name() || id"
           [attr.placeholder]="placeholder() || null" [attr.autocomplete]="autocomplete()"
-          [attr.inputmode]="inputmode()" [attr.spellcheck]="spellcheck()"
+          [attr.inputmode]="inputmode()" [attr.min]="min() || null" [attr.spellcheck]="spellcheck()"
           [attr.aria-invalid]="!!error() || null" [attr.aria-describedby]="describedBy()"
           [value]="value() ?? ''" [disabled]="disabled()"
           (input)="set($any($event.target).value)" (blur)="onTouched()" />
         <ng-content select="[suffix]" />
       </div>
       @if (error()) {
-        <p class="ui-field__error" [id]="id + '-err'" aria-live="polite"><ui-icon name="alert" [size]="14" />{{ error() }}</p>
+        <p class="ui-field__error" [id]="id + '-err'" aria-live="polite"><ui-icon name="alert" [size]="14" />{{ tx(error()) }}</p>
       } @else if (hint()) {
-        <p class="ui-field__hint" [id]="id + '-hint'">{{ hint() }}</p>
+        <p class="ui-field__hint" [id]="id + '-hint'">{{ tx(hint()) }}</p>
       }
     </div>
   `,
@@ -103,6 +104,7 @@ export class Input extends ValueControl<string> {
   readonly placeholder = input('');
   readonly hint = input('');
   readonly error = input('');
+  readonly min = input('');
   readonly type = input<'text' | 'email' | 'password' | 'search' | 'url' | 'number' | 'tel' | 'date'>('text');
   readonly name = input('');
   readonly icon = input<IconName>();
@@ -122,14 +124,14 @@ export class Input extends ValueControl<string> {
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => Textarea), multi: true }],
   template: `
     <div class="ui-field" [class.ui-field--invalid]="!!error()">
-      @if (label()) { <label class="ui-field__label" [for]="id">{{ label() }}</label> }
+      @if (label()) { <label class="ui-field__label" [for]="id">{{ tx(label()) }}</label> }
       <div class="ui-field__box">
         <textarea class="ui-field__control" [id]="id" [rows]="rows()" [attr.placeholder]="placeholder() || null"
           [value]="value() ?? ''" [disabled]="disabled()" [attr.aria-invalid]="!!error() || null"
           (input)="set($any($event.target).value)" (blur)="onTouched()"></textarea>
       </div>
-      @if (error()) { <p class="ui-field__error">{{ error() }}</p> }
-      @else if (hint()) { <p class="ui-field__hint">{{ hint() }}</p> }
+      @if (error()) { <p class="ui-field__error">{{ tx(error()) }}</p> }
+      @else if (hint()) { <p class="ui-field__hint">{{ tx(hint()) }}</p> }
     </div>
   `,
   styles: FIELD_STYLES,
@@ -157,23 +159,25 @@ export interface SelectOption {
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => Select), multi: true }],
   template: `
     <div class="ui-field">
-      @if (label()) { <label class="ui-field__label" [for]="id">{{ label() }}</label> }
+      @if (label()) { <label class="ui-field__label" [for]="id">{{ tx(label()) }}</label> }
       <div class="ui-field__box">
-        <select class="ui-field__control" [id]="id" [disabled]="disabled()"
+        <select class="ui-field__control" [id]="id" [disabled]="disabled()" [attr.aria-label]="label() ? null : (ariaLabel() || null)"
           (change)="set($any($event.target).value)" (blur)="onTouched()">
           @for (o of options(); track o.value) {
-            <option [value]="o.value" [selected]="o.value === value()">{{ o.label }}</option>
+            <option [value]="o.value" [selected]="o.value === value()">{{ tx(o.label) }}</option>
           }
         </select>
         <ui-icon class="ui-field__chev" name="chevronDown" [size]="16" />
       </div>
-      @if (hint()) { <p class="ui-field__hint">{{ hint() }}</p> }
+      @if (hint()) { <p class="ui-field__hint">{{ tx(hint()) }}</p> }
     </div>
   `,
   styles: FIELD_STYLES,
 })
 export class Select extends ValueControl<string> {
   protected readonly id = `ui-select-${nextId++}`;
+  /** Accessible name for a select without a visible label. Moved onto the inner element so assistive tech sees it. */
+  readonly ariaLabel = input('', { alias: 'aria-label' });
   readonly label = input('');
   readonly hint = input('');
   readonly options = input<SelectOption[]>([]);
@@ -187,7 +191,7 @@ export class Select extends ValueControl<string> {
   template: `
     <label class="sw">
       <span class="sw__text">
-        <span class="sw__label">{{ label() }}</span>
+        <span class="sw__label">{{ tx(label()) }}</span>
         @if (hint()) { <span class="sw__hint">{{ hint() }}</span> }
       </span>
       <button type="button" role="switch" class="sw__track" [attr.aria-checked]="!!value()"
@@ -233,7 +237,7 @@ export class Switch extends ValueControl<boolean> {
       <input type="checkbox" [checked]="!!value()" [disabled]="disabled()"
         (change)="set($any($event.target).checked)" (blur)="onTouched()" />
       <span class="cb__box"><ui-icon name="check" [size]="14" [stroke]="3" /></span>
-      <span>{{ label() }}</span>
+      <span>{{ tx(label()) }}</span>
     </label>
   `,
   styles: `
@@ -303,7 +307,7 @@ export class Segmented {
   encapsulation: ViewEncapsulation.None,
   template: `
     <div class="ui-field" [class.ui-field--invalid]="invalid()">
-      <label class="ui-field__label" [for]="id">{{ label() }}</label>
+      <label class="ui-field__label" [for]="id">{{ tx(label()) }}</label>
       <div class="ui-field__box cf">
         <span class="cf__swatch" [style.background]="valid() ? draft() : 'transparent'">
           <input type="color" [value]="valid() ? draft() : '#000000'" [attr.aria-label]="t('ui.colorPicker', { label: label() })"
@@ -328,6 +332,7 @@ export class Segmented {
   `,
 })
 export class ColorField {
+  protected readonly tx = inject(I18n).tx;
   protected readonly id = `ui-color-${nextId++}`;
   readonly label = input('Color');
   protected readonly t = inject(I18n).t;

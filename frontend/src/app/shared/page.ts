@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { I18n } from '../core/i18n.service';
 import { Problem } from '../core/api';
+import { humanizeCode } from '../core/validators';
 import { Spinner } from '../ui';
 
 @Component({
@@ -9,16 +11,16 @@ import { Spinner } from '../ui';
   template: `
     <div class="page">
       <div class="page-head">
-        <div><h1>{{ title() }}</h1>@if (subtitle()) { <p>{{ subtitle() }}</p> }</div>
+        <div><h1>{{ tx(title()) }}</h1>@if (subtitle()) { <p>{{ tx(subtitle()) }}</p> }</div>
         <div class="row"><ng-content select="[actions]" /></div>
       </div>
       @if (error(); as e) {
         <div class="err" role="alert">
-          <strong>{{ e.code }}</strong> {{ e.detail }}
+          <strong>{{ tx(errorTitle(e)) }}</strong> {{ e.detail }}
           @if (e.correlationId) { <span class="cid">ref {{ e.correlationId }}</span> }
         </div>
       }
-      @if (loading()) { <div class="load"><ui-spinner [size]="20" label="Loading" /></div> }
+      @if (loading()) { <div class="load"><ui-spinner [size]="20" [label]="tx('Loading')" /></div> }
       <div class="stack"><ng-content /></div>
     </div>
   `,
@@ -29,6 +31,8 @@ import { Spinner } from '../ui';
   `,
 })
 export class PageFrame {
+  protected readonly tx = inject(I18n).tx;
+  protected errorTitle(e: Problem): string { return humanizeCode(e.code); }
   readonly title = input.required<string>();
   readonly subtitle = input('');
   readonly loading = input(false);

@@ -90,7 +90,6 @@ export class ThemeService {
       root.style.setProperty('--on-accent', readableOn(secondary));
       root.dataset['theme'] = this.isDark() ? 'dark' : 'light';
       this.doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.isDark() ? '#07142B' : '#FFFFFF');
-      this.title.setTitle(this.appName());
       this.save(s);
     });
   }

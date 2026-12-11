@@ -1,6 +1,10 @@
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { of } from 'rxjs';
+import { CoursePicker, PickedCourse } from '../shared/course-picker';
+import { TargetPicker, TargetSelection } from '../shared/target-picker';
+import { humanizeCode, mapServerErrors, todayIso, validateAssignment } from '../core/validators';
 import { Act, idemKey } from '../core/act';
 import { Api, PageOf } from '../core/api';
 import { Auth } from '../core/auth';
@@ -13,7 +17,7 @@ import { tone, label } from '../core/status';
 /* Team (manager) or all employees (training), scope applied by the server. */
 @Component({
   selector: 'app-employees',
-  imports: [PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented, Checkbox],
+  imports: [Tx, PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented, Checkbox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="auth.role() === 'MANAGER' ? 'My team' : 'Employees'" subtitle="Compliance status per person. Open a person for their history and obligations." [loading]="q.loading()" [error]="q.error()">
@@ -26,7 +30,7 @@ import { tone, label } from '../core/status';
         <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Employees" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
       </ui-panel>
     </app-page>
-    <ng-template #act let-r><a ui-button size="sm" [routerLink]="base() + '/' + r['id']">Open</a></ng-template>
+    <ng-template #act let-r><a ui-button size="sm" [routerLink]="base() + '/' + r['id']">{{ 'Open' | tx }}</a></ng-template>
   `,
   styles: `.filters { align-items: flex-end; flex-wrap: wrap; }`,
 })
@@ -46,11 +50,11 @@ export class Employees {
 
 @Component({
   selector: 'app-employee-detail',
-  imports: [PageFrame, Panel, Grid, Badge, Tabs, RouterLink, Button],
+  imports: [Tx, PageFrame, Panel, Grid, Badge, Tabs, RouterLink, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="$any(emp.data()?.['name']) ?? 'Employee'" subtitle="Profile, learning history and obligations." [loading]="emp.loading()" [error]="emp.error()">
-      <div actions><a ui-button [routerLink]="back()">Back</a></div>
+      <div actions><a ui-button [routerLink]="back()">{{ 'Back' | tx }}</a></div>
       @if (emp.data(); as e) {
         <ui-panel heading="Profile">
           <dl class="dl">
@@ -90,57 +94,82 @@ export class EmployeeDetail {
   ];
 }
 
-/* Assignments (manager: direct reports; training: individuals or groups) and recommendations. */
+/* Assignments (manager: direct reports; training: people or groups) and recommendations. */
 @Component({
   selector: 'app-assignments',
-  imports: [PageFrame, Grid, Panel, Button, Modal, Input, Select, Segmented, Checkbox],
+  imports: [Tx, PageFrame, Grid, Panel, Button, Modal, Input, Segmented, CoursePicker, TargetPicker],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Assignments" subtitle="Mandatory assignments need a target date; identical open assignments are never duplicated." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button variant="primary" (click)="open.set(true)">New assignment</button></div>
+      <div actions><button ui-button variant="primary" (click)="openForm()">{{ 'New assignment' | tx }}</button></div>
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Assignments" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
     </app-page>
-    <ui-modal [(open)]="open" heading="New assignment" width="560px">
-      <div class="stack">
-        <ui-input label="Course (id, e.g. C00005)" [(value)]="courseId" [error]="fe()['courseId'] ?? ''" />
+    <ui-modal [(open)]="open" heading="New assignment" width="600px">
+      <form class="stack" novalidate (submit)="$event.preventDefault(); submit()" aria-label="New assignment">
+        <app-course-picker [(selected)]="course" [error]="shown()['courseId'] ?? ''" />
         <ui-segmented label="Type" [options]="types" [(value)]="type" />
-        @if (type() === 'MANDATORY') { <ui-input label="Target date (YYYY-MM-DD)" [(value)]="targetDate" [error]="fe()['targetDate'] ?? ''" /> }
-        @if (isTraining()) {
-          <ui-select label="Target kind" [options]="kinds" [(value)]="kind" />
-          <ui-input label="Values (comma separated: ids, BU names, departments or roles)" [(value)]="values" />
-        } @else {
-          <fieldset class="team"><legend>Team members</legend>
-            @for (e of team.data()?.items ?? []; track e['id']) { <ui-checkbox [label]="'' + e['name']" [value]="picked().has('' + e['id'])" (valueChange)="toggle('' + e['id'], $event)" /> }
-          </fieldset>
-        }
-      </div>
-      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" [loading]="busy()" (click)="submit()">Assign</button></div>
+        @if (type() === 'MANDATORY') { <ui-input label="Target date" type="date" [min]="today" [(value)]="targetDate" [error]="shown()['targetDate'] ?? ''" /> }
+        <app-target-picker [kinds]="isTraining() ? allKinds : peopleOnly" [(selection)]="selection" [error]="shown()['targets'] ?? ''" />
+        <p class="count" role="status" aria-live="polite">
+          @if (preview(); as p) {
+            {{ 'This will reach {n} people.' | tx: { n: p.people } }}
+            @if (p.alreadyAssigned > 0) { {{ '{a} already have an identical open assignment and will be skipped; {w} new assignments will be created.' | tx: { a: p.alreadyAssigned, w: p.willCreate } }} }
+          } @else { {{ 'Select who this applies to to see how many people are reached.' | tx }} }
+        </p>
+        <button type="submit" hidden></button>
+      </form>
+      <div footer><button ui-button variant="ghost" type="button" (click)="open.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">{{ 'Assign' | tx }}</button></div>
     </ui-modal>
   `,
-  styles: `.team { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; max-height: 220px; overflow: auto; display: grid; gap: 6px; } legend { font-weight: 600; font-size: 13px; padding: 0 6px; }`,
+  styles: `.count { margin: 0; color: var(--ink-2); font-size: 13.5px; }`,
 })
 export class Assignments {
   private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly acts = inject(Act);
   protected readonly isTraining = computed(() => this.auth.role() === 'TRAINING');
+  protected readonly allKinds: TargetSelection['kind'][] = ['EMPLOYEE', 'BU', 'DEPARTMENT', 'ROLE'];
+  protected readonly peopleOnly: TargetSelection['kind'][] = ['EMPLOYEE'];
+  protected readonly today = todayIso();
   protected readonly page = signal(0); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
-  protected readonly courseId = signal(''); protected readonly type = signal('MANDATORY'); protected readonly targetDate = signal(''); protected readonly kind = signal('BU'); protected readonly values = signal('');
+  protected readonly course = signal<PickedCourse | null>(null); protected readonly type = signal('MANDATORY'); protected readonly targetDate = signal('');
+  protected readonly selection = signal<TargetSelection>({ kind: 'EMPLOYEE', items: [] });
+  protected readonly attempted = signal(false);
+  protected readonly preview = signal<{ people: number; alreadyAssigned: number; willCreate: number } | null>(null);
   protected readonly types = [{ value: 'MANDATORY', label: 'Mandatory' }, { value: 'RECOMMENDED', label: 'Recommended' }];
-  protected readonly kinds = [{ value: 'EMPLOYEE', label: 'Employee ids' }, { value: 'BU', label: 'Business unit' }, { value: 'DEPARTMENT', label: 'Department' }, { value: 'ROLE', label: 'Role' }];
   protected readonly cols: GridCol[] = [
     { key: 'employeeName', label: 'Employee', sortable: true }, { key: 'courseTitle', label: 'Course' }, { key: 'type', label: 'Type', kind: 'badge' },
     { key: 'assignedDate', label: 'Assigned', kind: 'date' }, { key: 'targetDate', label: 'Target', kind: 'date' }, { key: 'state', label: 'State', kind: 'badge' },
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/assignments', { page: this.page() }));
-  protected readonly picked = signal(new Set<string>());
-  protected readonly team = new Query(() => (this.auth.role() === 'MANAGER' ? this.api.get<PageOf<Row>>('/employees', { size: 100, activeOnly: true }) : of({ items: [], page: 0, size: 100, total: 0 } as PageOf<Row>)));
-  protected toggle(id: string, on: boolean): void { this.picked.update((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; }); }
+  protected readonly clientErrors = computed(() => validateAssignment({ courseId: this.course()?.id ?? '', type: this.type(), targetDate: this.targetDate(), today: this.today, targetCount: this.selection().items.length }));
+  /** Client errors show after the first submit attempt; server errors are merged on top. */
+  protected readonly shown = computed(() => ({ ...(this.attempted() ? this.clientErrors() : {}), ...this.fe() }));
+
+  constructor() {
+    // Live "how many people" preview, from the same resolution the server uses on submit.
+    effect((onCleanup) => {
+      const sel = this.selection(); const courseId = this.course()?.id; const type = this.type();
+      if (!this.open() || !sel.items.length) { untracked(() => this.preview.set(null)); return; }
+      const body = this.targetsBody(sel);
+      const sub = this.api.post<{ people: number; alreadyAssigned: number; willCreate: number }>('/assignments/preview', { courseId: courseId ?? null, type, ...body }).subscribe({
+        next: (p) => this.preview.set(p), error: () => this.preview.set(null) });
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+  private targetsBody(sel: TargetSelection): Record<string, unknown> {
+    const values = sel.items.map((i) => i.value);
+    return sel.kind === 'EMPLOYEE' ? { employeeIds: values } : { targets: [{ kind: sel.kind, values }] };
+  }
+  protected openForm(): void {
+    this.course.set(null); this.type.set('MANDATORY'); this.targetDate.set(''); this.selection.set({ kind: 'EMPLOYEE', items: [] }); this.attempted.set(false); this.fe.set({}); this.preview.set(null); this.open.set(true);
+  }
   protected submit(): void {
-    const list = this.isTraining() ? this.values().split(',').map((x) => x.trim()).filter(Boolean) : [...this.picked()];
-    const body: Record<string, unknown> = { courseId: this.courseId().trim(), type: this.type(), targetDate: this.type() === 'MANDATORY' ? this.targetDate() || null : null };
-    if (this.isTraining()) body['targets'] = [{ kind: this.kind(), values: list }]; else body['employeeIds'] = list;
-    this.busy.set(true); this.fe.set({});
+    this.attempted.set(true); this.fe.set({});
+    if (Object.keys(this.clientErrors()).length) return;      // blocked until valid: nothing is sent
+    const body: Record<string, unknown> = { courseId: this.course()!.id, type: this.type(), targetDate: this.type() === 'MANDATORY' ? this.targetDate() : null, ...this.targetsBody(this.selection()) };
+    this.busy.set(true);
     this.acts.run(this.api.post<{ created: number; requested: number }>('/assignments', body, idemKey()), 'Assignment created',
-      () => { this.busy.set(false); this.open.set(false); this.q.reload(); }, () => this.busy.set(false));
+      () => { this.busy.set(false); this.open.set(false); this.q.reload(); },
+      (_m, p) => { this.busy.set(false); this.fe.set({ ...mapServerErrors(p.fieldErrors, ['courseId', 'targetDate']), ...(SERVER_CODE_FIELD[p.code] ? { [SERVER_CODE_FIELD[p.code]]: humanizeCode(p.code, p.detail) } : {}) }); });
   }
 }
-void Select;
+const SERVER_CODE_FIELD: Record<string, string> = { UNKNOWN_COURSE: 'courseId', COURSE_INACTIVE: 'courseId', COURSE_SUSPENDED: 'courseId', TARGET_DATE_REQUIRED: 'targetDate', NO_TARGETS: 'targets' };

@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, TemplateRef, computed, contentChild, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, TemplateRef, computed, contentChild, inject, input, output } from '@angular/core';
+import { I18n } from '../core/i18n.service';
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { formatDateTime } from '../core/validators';
 import { label, tone } from '../core/status';
@@ -18,9 +19,9 @@ export type Row = Record<string, unknown>;
     <ui-table [columns]="tableCols()" [rows]="rows()" [caption]="caption()" [emptyText]="emptyText()" [cellTpl]="cell" />
     @if (total() > size()) {
       <div class="pager">
-        <span class="tabular">{{ from() }}–{{ to() }} of {{ total() }}</span>
-        <button ui-button size="sm" [disabled]="page() === 0" (click)="pageChange.emit(page() - 1)">Previous</button>
-        <button ui-button size="sm" [disabled]="to() >= total()" (click)="pageChange.emit(page() + 1)">Next</button>
+        <span class="tabular">{{ tx('{from}–{to} of {total}', { from: from(), to: to(), total: total() }) }}</span>
+        <button ui-button size="sm" [disabled]="page() === 0" (click)="pageChange.emit(page() - 1)">{{ tx('Previous') }}</button>
+        <button ui-button size="sm" [disabled]="to() >= total()" (click)="pageChange.emit(page() + 1)">{{ tx('Next') }}</button>
       </div>
     }
     <ng-template #cell let-row let-key="key" let-value="value">
@@ -28,13 +29,13 @@ export type Row = Record<string, unknown>;
         @if (actionsTpl(); as t) { <ng-container *ngTemplateOutlet="t; context: { $implicit: row }" /> }
       } @else {
         @switch (kindOf(key)) {
-          @case ('badge') { <ui-badge [tone]="toneOf(value)">{{ labelOf(value) }}</ui-badge> }
+          @case ('badge') { <ui-badge [tone]="toneOf(value)">{{ tx(labelOf(value)) }}</ui-badge> }
           @case ('date') { {{ value ? (value | date: 'yyyy-MM-dd') : '—' }} }
           @case ('datetime') { <time [attr.datetime]="value" [title]="value">{{ fmtTime(value) }}</time> }
           @case ('num') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-1') }} }
           @case ('eur') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-2') + ' €' }} }
           @case ('rate') { {{ value ?? '—' }} }
-          @case ('bool') { {{ value ? 'Yes' : 'No' }} }
+          @case ('bool') { {{ tx(value ? 'Yes' : 'No') }} }
           @case ('mono') { <code>{{ value ?? '—' }}</code> }
           @default { {{ value === null || value === undefined || value === '' ? '—' : value }} }
         }
@@ -47,6 +48,7 @@ export type Row = Record<string, unknown>;
   `,
 })
 export class Grid {
+  protected readonly tx = inject(I18n).tx;
   readonly cols = input.required<GridCol[]>();
   readonly rows = input<Row[]>([]);
   readonly caption = input('');

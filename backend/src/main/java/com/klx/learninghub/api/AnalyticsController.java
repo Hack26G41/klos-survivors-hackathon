@@ -55,7 +55,7 @@ public class AnalyticsController {
     }
 
     @GetMapping("/dashboards")
-    public Map<String, Object> dashboard(Caller c) {
+    public Map<String, Object> dashboard(Caller c, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "10") int size) {
         c.require("EMPLOYEE", "MANAGER", "TRAINING");
         Snapshot s = data.get(); ComplianceResult cr = engine.compute(s); LocalDate ref = s.config.referenceDate();
         Map<String, Object> out = new LinkedHashMap<>();
@@ -66,9 +66,23 @@ public class AnalyticsController {
             out.put("status", st == null ? "NOT_APPLICABLE" : st.status());
             List<Obligation> mine = cr.byEmployeeObl().getOrDefault(c.employeeId(), List.of());
             out.put("obligationCounts", Map.of("compliant", st == null ? 0 : st.compliant(), "atRisk", st == null ? 0 : st.atRisk(), "nonCompliant", st == null ? 0 : st.nonCompliant()));
-            var open = mine.stream().filter(o -> !"COMPLETED".equals(o.trainingStatus()) && o.deadline() != null).sorted(Comparator.comparing(Obligation::deadline)).toList();
-            out.put("deadlines", open.stream().limit(8).map(o -> Views.obligation(o, s)).toList());
-            out.put("deadlinesTotal", open.size()); out.put("obligationTotal", mine.size());
+            // Every non-compliant or at-risk obligation (plus any other unfinished one with a deadline), most urgent first.
+            // The nearest upcoming deadline is pinned on top; then overdue non-compliant (oldest first), at risk, the rest. Undated items last.
+            var needs = new ArrayList<>(mine.stream().filter(o -> "NON_COMPLIANT".equals(o.compliance()) || "AT_RISK".equals(o.compliance())
+                    || (!"COMPLETED".equals(o.trainingStatus()) && o.deadline() != null)).toList());
+            Comparator<Obligation> byDate = Comparator.comparing(Obligation::deadline, Comparator.nullsLast(Comparator.naturalOrder()));
+            needs.sort(Comparator.<Obligation>comparingInt(o -> "NON_COMPLIANT".equals(o.compliance()) ? 0 : "AT_RISK".equals(o.compliance()) ? 1 : 2).thenComparing(byDate));
+            needs.stream().filter(o -> o.deadline() != null && !o.deadline().isBefore(ref)).min(byDate).ifPresent(first -> { needs.remove(first); needs.add(0, first); });
+            int sz = Math.max(1, Math.min(size, 200)), from = Math.min(Math.max(0, page) * sz, needs.size());
+            out.put("deadlines", needs.subList(from, Math.min(needs.size(), from + sz)).stream().map(o -> {
+                Map<String, Object> m = new LinkedHashMap<>(Views.obligation(o, s));
+                var course = "TRAINING".equals(o.kind()) ? s.courses.get(o.refId()) : null;
+                if (course != null) m.put("course", Map.of("id", course.courseId(), "title", String.valueOf(course.title()), "free", course.cost() != null && course.cost().signum() == 0,
+                        "orderable", course.orderable(), "suspended", course.suspended(), "active", course.active()));
+                return m;
+            }).toList());
+            out.put("page", page); out.put("size", sz);
+            out.put("deadlinesTotal", needs.size()); out.put("obligationTotal", mine.size());
             out.put("pendingRecommendations", s.assignments.stream().filter(a -> a.employeeId().equals(c.employeeId()) && a.type().equals("RECOMMENDED") && a.state().equals("ACTIVE")).count());
             out.put("openRequests", s.requests.values().stream().filter(r -> r.employeeId().equals(c.employeeId()) && "PENDING".equals(r.state())).count());
             out.put("recentActivity", s.activities.stream().filter(a -> c.employeeId().equals(a.employeeId()) && a.activityDate() != null).sorted(Comparator.comparing(Activity::activityDate).reversed()).limit(5).map(a -> Views.activity(a, s)).toList());

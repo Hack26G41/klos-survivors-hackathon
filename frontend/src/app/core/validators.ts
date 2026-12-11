@@ -89,3 +89,83 @@ export function formatDateTime(iso: string | null | undefined, locale?: string):
   if (Number.isNaN(d.getTime())) return String(iso);
   return new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(d);
 }
+
+/* ------------------------------------------------------------------ Phase 1 forms */
+const URL_RE = /^https?:\/\/[^\s/$.?#][^\s]*$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const todayIso = (d: Date = new Date()): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const isIsoDate = (v: string): boolean => {
+  if (!ISO_DATE.test(v ?? '')) return false;
+  const d = new Date(v + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+export const isUrl = (v: string): boolean => URL_RE.test((v ?? '').trim());
+export const isEmail = (v: string): boolean => EMAIL_RE.test((v ?? '').trim());
+
+export const PROVIDERS = ['IFCAM', 'LinkedIn', 'Pluralsight', 'Supplementary'];
+
+export interface CourseForm { title: string; provider: string; category: string; durationHours: string; costEur: string; url: string }
+
+/** Training catalogue: New course / Edit. The URL is optional, but when given it must be an http(s) address. */
+export function validateCourse(f: CourseForm): FieldErrors {
+  const e: FieldErrors = {};
+  if (!(f.title ?? '').trim()) e['title'] = 'Enter a title.';
+  if (!PROVIDERS.includes(f.provider)) e['provider'] = 'Choose a provider.';
+  if (!(f.category ?? '').trim()) e['category'] = 'Enter a category.';
+  if (!isNonNegativeNumber(f.durationHours)) e['durationHours'] = 'Enter the duration in hours, 0 or more.';
+  if (!isNonNegativeNumber(f.costEur)) e['costEur'] = 'Enter the cost in euros, 0 or more.';
+  if ((f.url ?? '').trim() && !isUrl(f.url)) e['url'] = 'Enter a valid web address starting with http:// or https://.';
+  return e;
+}
+
+export interface AssignmentForm { courseId: string; type: string; targetDate: string; today: string; targetCount: number }
+
+/** New assignment (Manager and Training). A mandatory assignment needs a target date that is today or later. */
+export function validateAssignment(f: AssignmentForm): FieldErrors {
+  const e: FieldErrors = {};
+  if (!(f.courseId ?? '').trim()) e['courseId'] = 'Choose a course from the catalogue.';
+  if (f.type === 'MANDATORY') {
+    if (!isIsoDate(f.targetDate)) e['targetDate'] = 'Choose a target date.';
+    else if (f.targetDate < f.today) e['targetDate'] = 'The target date must be today or later.';
+  }
+  if (f.targetCount < 1) e['targets'] = 'Select at least one person or group.';
+  return e;
+}
+
+/** IFCAM sync: the reference date is optional, but a typed or pasted value must be a real calendar date. */
+export function validateIfcamDate(v: string): FieldErrors {
+  return !v || isIsoDate(v) ? {} : { referenceDate: 'Enter a valid date.' };
+}
+
+export const CONFIG_DATES = ['referenceDate', 'intervalStart', 'intervalEnd'];
+export const CONFIG_NUMBERS = ['shortHours', 'warningShortDays', 'warningLongDays', 'warningCertDays', 'initialDeadlineDays', 'reminderDays'];
+export const CONFIG_EMAILS = ['trainingApproverEmail', 'financeApproverEmail'];
+
+/** Business configuration: numbers >= 0, real dates, interval end not before interval start, valid optional emails. */
+export function validateConfig(f: Record<string, string>): FieldErrors {
+  const e: FieldErrors = {};
+  for (const k of CONFIG_DATES) { if (!isIsoDate((f[k] ?? '').trim())) e[k] = 'Enter a valid date.'; }
+  for (const k of CONFIG_NUMBERS) { const v = (f[k] ?? '').trim(); if (!isNonNegativeNumber(v)) e[k] = 'Enter a number, 0 or more.'; }
+  if (!e['shortHours'] && Number(f['shortHours']) <= 0) e['shortHours'] = 'Enter a number greater than 0.';
+  for (const k of CONFIG_EMAILS) { const v = (f[k] ?? '').trim(); if (v !== '' && !isEmail(v)) e[k] = 'Enter a valid email address.'; }
+  const s = (f['intervalStart'] ?? '').trim(), en = (f['intervalEnd'] ?? '').trim();
+  if (!e['intervalEnd'] && !e['intervalStart'] && en < s) e['intervalEnd'] = 'The interval end cannot be before the interval start.';
+  return e;
+}
+
+/** Optional date range: each end must be a real date when given, and From cannot be after To. */
+export function validateDateRange(from: string, to: string): FieldErrors {
+  const e: FieldErrors = {};
+  if (from && !isIsoDate(from)) e['from'] = 'Enter a valid date.';
+  if (to && !isIsoDate(to)) e['to'] = 'Enter a valid date.';
+  if (!e['from'] && !e['to'] && from && to && from > to) e['to'] = 'The end date cannot be before the start date.';
+  return e;
+}
+
+export function validateLogin(login: string, password: string): FieldErrors {
+  const e: FieldErrors = {};
+  if (!(login ?? '').trim()) e['login'] = 'Enter your login.';
+  if (!(password ?? '')) e['password'] = 'Enter your password.';
+  return e;
+}

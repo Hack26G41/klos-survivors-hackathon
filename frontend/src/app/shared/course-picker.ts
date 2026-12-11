@@ -1,3 +1,4 @@
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, effect, inject, input, model, output, signal, untracked } from '@angular/core';
 import { Subscription, debounceTime, Subject, switchMap, of } from 'rxjs';
 import { Api, PageOf } from '../core/api';
@@ -8,14 +9,14 @@ export interface PickedCourse { id: string; title: string; costEur: number; dura
 /** Searchable course picker over the catalogue. Suspended and inactive offers are never offered. */
 @Component({
   selector: 'app-course-picker',
-  imports: [Input, Button],
+  imports: [Tx, Input, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (selected(); as c) {
       <div class="chosen" role="group" aria-label="Selected course">
         <span class="lbl">Course</span>
         <div class="row"><strong>{{ c.title }}</strong><code>{{ c.id }}</code>
-          <button ui-button size="sm" variant="ghost" type="button" (click)="clear()">Change</button></div>
+          <button ui-button size="sm" variant="ghost" type="button" (click)="clear()">{{ 'Change' | tx }}</button></div>
         @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
       </div>
     } @else {

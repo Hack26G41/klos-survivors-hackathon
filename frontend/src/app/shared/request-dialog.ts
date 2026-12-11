@@ -1,3 +1,4 @@
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked } from '@angular/core';
 import { Act, idemKey } from '../core/act';
 import { Api, PageOf } from '../core/api';
@@ -8,7 +9,7 @@ import { CoursePicker, PickedCourse } from './course-picker';
 /** Training request form with inline validation. Cost and duration are entered by the employee (prefilled from the catalogue); the server decides if Finance is needed (cost > 0). */
 @Component({
   selector: 'app-request-dialog',
-  imports: [Modal, Input, Textarea, Button, Segmented, Select, CoursePicker],
+  imports: [Tx, Modal, Input, Textarea, Button, Segmented, Select, CoursePicker],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ui-modal [(open)]="open" heading="Request training" description="Goes to your manager, then Training. Requests with a cost above 0 also go to Finance." width="560px">
@@ -29,8 +30,8 @@ import { CoursePicker, PickedCourse } from './course-picker';
         <button type="submit" hidden></button>
       </form>
       <div footer>
-        <button ui-button variant="ghost" type="button" (click)="open.set(false)">Cancel</button>
-        <button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">Submit request</button>
+        <button ui-button variant="ghost" type="button" (click)="open.set(false)">{{ 'Cancel' | tx }}</button>
+        <button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">{{ 'Submit request' | tx }}</button>
       </div>
     </ui-modal>
   `,

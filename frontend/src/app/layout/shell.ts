@@ -1,3 +1,6 @@
+import { Tx } from '../core/tx.pipe';
+import { I18n, LANGS } from '../core/i18n.service';
+import { PageTitle } from '../core/page-title';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DatePipe } from '@angular/common';
@@ -28,19 +31,19 @@ const NAV: Record<Role, [string, string, IconName][]> = {
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe],
+  imports: [Tx, RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'navOpen.set(false); bellOpen.set(false)' },
   template: `
-    <a class="skip" href="#main">Skip to content</a>
-    <aside class="rail" [class.open]="navOpen()" id="app-nav" aria-label="Main">
+    <a class="skip" href="#main">{{ 'Skip to content' | tx }}</a>
+    <aside class="rail" [class.open]="navOpen()" id="app-nav" [attr.aria-label]="tx('Main')">
       <div class="rail__brand">
-        <a routerLink="/" class="brand-link" aria-label="Home"><app-brand-mark /></a>
-        <button ui-button variant="ghost" size="sm" [iconOnly]="true" class="rail__close" aria-label="Close menu" (click)="navOpen.set(false)"><ui-icon name="close" /></button>
+        <a routerLink="/" class="brand-link" [attr.aria-label]="tx('Home')"><app-brand-mark /></a>
+        <button ui-button variant="ghost" size="sm" [iconOnly]="true" class="rail__close" [attr.aria-label]="tx('Close menu')" (click)="navOpen.set(false)"><ui-icon name="close" /></button>
       </div>
       <nav class="rail__nav">
         @for (n of nav(); track n.path) {
-          <a [routerLink]="n.path" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-item"><ui-icon [name]="n.icon" [size]="18" />{{ n.label }}</a>
+          <a [routerLink]="n.path" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-item"><ui-icon [name]="n.icon" [size]="18" />{{ tx(n.label) }}</a>
         }
       </nav>
       <div class="rail__foot">
@@ -52,33 +55,35 @@ const NAV: Record<Role, [string, string, IconName][]> = {
 
     <div class="main-col">
       <header class="topbar">
-        <button ui-button variant="ghost" [iconOnly]="true" class="menu-btn" aria-label="Open menu" aria-controls="app-nav" [attr.aria-expanded]="navOpen()" (click)="navOpen.set(true)"><ui-icon name="menu" /></button>
-        <ui-badge tone="brand">{{ roleLabel() }}</ui-badge>
+        <button ui-button variant="ghost" [iconOnly]="true" class="menu-btn" [attr.aria-label]="tx('Open menu')" aria-controls="app-nav" [attr.aria-expanded]="navOpen()" (click)="navOpen.set(true)"><ui-icon name="menu" /></button>
+        <ui-badge tone="brand">{{ tx(roleLabel()) }}</ui-badge>
         <div class="top-actions tips-end">
           @if ((auth.roles().length) > 1) {
-            <ui-select label="" [options]="roleOptions()" [value]="auth.role() ?? ''" (valueChange)="switchTo($event)" aria-label="Switch role" />
+            <ui-select label="" [options]="roleOptions()" [value]="auth.role() ?? ''" (valueChange)="switchTo($event)" [aria-label]="tx('Switch role')" />
           }
-          <button ui-button variant="ghost" [iconOnly]="true" (click)="theme.toggleDark()" [uiTooltip]="theme.isDark() ? 'Light mode' : 'Dark mode'" [attr.aria-label]="theme.isDark() ? 'Light mode' : 'Dark mode'">
+          <ui-select class="lang" label="" [options]="langOptions" [value]="i18n.lang()" (valueChange)="i18n.set($any($event))" [aria-label]="tx('Language')" />
+          <button ui-button variant="ghost" [iconOnly]="true" (click)="theme.toggleDark()" [uiTooltip]="tx(theme.isDark() ? 'Light mode' : 'Dark mode')" [attr.aria-label]="tx(theme.isDark() ? 'Light mode' : 'Dark mode')">
             <ui-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
           </button>
           @if (auth.role() !== 'FINANCE') {
-            <button ui-button variant="ghost" [iconOnly]="true" class="bell" aria-label="Notifications" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
+            <button ui-button variant="ghost" [iconOnly]="true" class="bell" [attr.aria-label]="tx('Notifications')" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
               <ui-icon name="bell" />@if (unread() > 0) { <span class="bell-count">{{ unread() }}</span> }
             </button>
           }
-          <button ui-button variant="soft" size="sm" (click)="auth.logout()">Sign out</button>
+          <button ui-button variant="soft" size="sm" (click)="auth.logout()">{{ 'Sign out' | tx }}</button>
         </div>
         @if (bellOpen()) {
-          <section class="drop" aria-label="Notifications">
-            <header><strong>Notifications</strong></header>
+          <section class="drop" [attr.aria-label]="tx('Notifications')">
+            <header><strong>{{ tx('Notifications') }}</strong></header>
             @for (n of notices(); track n.id) {
               <button class="notice" [class.unread]="!n.readAt" (click)="read(n)">
                 <span>{{ n.title }}</span><small>{{ n.createdAt | date: 'yyyy-MM-dd HH:mm' }}</small>
               </button>
-            } @empty { <p class="none">No notifications.</p> }
+            } @empty { <p class="none">{{ tx('No notifications.') }}</p> }
           </section>
         }
       </header>
+      <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announce() }}</div>
       <main id="main" tabindex="-1"><router-outlet /></main>
     </div>
   `,
@@ -119,6 +124,11 @@ const NAV: Record<Role, [string, string, IconName][]> = {
   `,
 })
 export class Shell {
+  protected readonly i18n = inject(I18n);
+  protected readonly tx = this.i18n.tx;
+  protected readonly langOptions = LANGS.map((l) => ({ value: l.value, label: l.label }));
+  /** Announced politely after each navigation so screen-reader users hear the new page. */
+  protected readonly announce = inject(PageTitle).current;
   protected readonly auth = inject(Auth);
   protected readonly theme = inject(ThemeService);
   private readonly api = inject(Api);
@@ -131,7 +141,7 @@ export class Shell {
     return r ? NAV[r].map(([p, label, icon]) => ({ path: `/${ROLE_PREFIX[r]}/${p}`, label, icon })) : [];
   });
   protected readonly roleLabel = computed(() => (this.auth.role() ?? '').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()));
-  protected readonly roleOptions = computed(() => this.auth.roles().map((r) => ({ value: r, label: r.charAt(0) + r.slice(1).toLowerCase() })));
+  protected readonly roleOptions = computed(() => this.auth.roles().map((r) => ({ value: r, label: this.tx(r.charAt(0) + r.slice(1).toLowerCase()) })));
 
   constructor() {
     inject(Router).events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.bellOpen.set(false); });

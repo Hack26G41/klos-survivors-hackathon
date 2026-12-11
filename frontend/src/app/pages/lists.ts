@@ -1,3 +1,5 @@
+import { validateDateRange } from '../core/validators';
+import { Tx } from '../core/tx.pipe';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Act } from '../core/act';
 import { Api, PageOf } from '../core/api';
@@ -12,11 +14,11 @@ import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
 /* ------------------------------------------------------------ Compliance */
 @Component({
   selector: 'app-compliance',
-  imports: [PageFrame, Grid, Panel, Segmented, Select, Button, Bars],
+  imports: [Tx, PageFrame, Grid, Panel, Segmented, Select, Button, Bars],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Compliance" subtitle="Obligations are computed at request time from PIFOR, assignments and activity." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button (click)="download()">Export CSV</button></div>
+      <div actions><button ui-button (click)="download()">{{ 'Export CSV' | tx }}</button></div>
       @if (q.data(); as d) {
         <ui-panel heading="Obligation status" [subheading]="'Reference date ' + d['referenceDate'] + ' · configuration revision ' + d['configRevision']">
           <app-bars label="Obligations by status" [items]="bars()" />
@@ -31,7 +33,7 @@ import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
           [page]="page()" [size]="25" [total]="q.data()?.['total'] ?? 0" (pageChange)="page.set($event)" />
       </ui-panel>
     </app-page>
-    <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="send(r)">Send reminder</button></ng-template>
+    <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="send(r)">{{ 'Send reminder' | tx }}</button></ng-template>
   `,
 })
 export class Compliance {
@@ -59,15 +61,15 @@ export class Compliance {
 /* ------------------------------------------------------------- Analytics */
 @Component({
   selector: 'app-analytics',
-  imports: [PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Button, DecimalPipe],
+  imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Button, DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="title()" subtitle="Rates count 'at risk' as compliant, as defined in the spec, and show the split. Unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button (click)="download()">Export learning CSV</button></div>
+      <div actions><button ui-button (click)="download()">{{ 'Export learning CSV' | tx }}</button></div>
       <div class="row">
-        <ui-input label="From" type="date" [(value)]="from" />
-        <ui-input label="To" type="date" [(value)]="to" />
-        <button ui-button variant="primary" (click)="apply()">Apply</button>
+        <ui-input label="From" type="date" [(value)]="from" [error]="rangeError()['from'] ?? ''" />
+        <ui-input label="To" type="date" [(value)]="to" [error]="rangeError()['to'] ?? ''" />
+        <button ui-button variant="primary" (click)="apply()">{{ 'Apply' | tx }}</button>
       </div>
       @if (q.data(); as k) {
         <app-kpi-grid>
@@ -119,6 +121,7 @@ export class Analytics {
   }
   protected nd(v: any): string { return v && v.available ? `${v.numerator} / ${v.denominator}` : 'Not available'; }
   protected download(): void { void this.api.download('/reports/learning', 'learning.csv', { from: this.from(), to: this.to() }); }
-  protected apply(): void { this.applied.set({ from: this.from(), to: this.to() }); }
+  protected readonly rangeError = computed(() => validateDateRange(this.from(), this.to()));
+  protected apply(): void { if (Object.keys(this.rangeError()).length) return; this.applied.set({ from: this.from(), to: this.to() }); }
 }
 void Select;

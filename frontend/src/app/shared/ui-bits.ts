@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { I18n } from '../core/i18n.service';
 import { Badge, BadgeTone, Panel } from '../ui';
 
 /** KPI tile with a visible N/D (numerator/denominator) caption so every rate is auditable. */
@@ -8,7 +9,7 @@ import { Badge, BadgeTone, Panel } from '../ui';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ui-panel>
-      <div class="k"><span class="l">{{ label() }}</span><span class="v tabular">{{ value() }}</span>
+      <div class="k"><span class="l">{{ tx(label()) }}</span><span class="v tabular">{{ value() }}</span>
         @if (caption()) { <span class="c">{{ caption() }}</span> }</div>
     </ui-panel>
   `,
@@ -20,6 +21,7 @@ import { Badge, BadgeTone, Panel } from '../ui';
   `,
 })
 export class Kpi {
+  protected readonly tx = inject(I18n).tx;
   readonly label = input.required<string>();
   readonly value = input.required<string | number>();
   readonly caption = input('');

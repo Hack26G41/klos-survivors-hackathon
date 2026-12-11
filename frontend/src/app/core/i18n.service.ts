@@ -1,7 +1,11 @@
 import { DOCUMENT } from '@angular/common';
+import { bindTranslator } from './status';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import en from '../../i18n/en.json';
 import ptPT from '../../i18n/pt-PT.json';
+import fr from '../../i18n/fr.json';
+import msgPt from '../../i18n/msg.pt-PT.json';
+import msgFr from '../../i18n/msg.fr.json';
 
 /**
  * Translations live in src/i18n/*.json. en.json is the reference: every other
@@ -18,12 +22,17 @@ export type Dict = typeof en;
 
 export const LANGS = [
   { value: 'en', label: 'English', short: 'EN' },
+  { value: 'fr', label: 'Français', short: 'FR' },
   { value: 'pt-PT', label: 'Português (Portugal)', short: 'PT' },
 ] as const;
 
 export type Lang = (typeof LANGS)[number]['value'];
 
-const DICTS: Record<Lang, Dict> = { en, 'pt-PT': ptPT };
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends string ? string : T[K] extends object ? DeepPartial<T[K]> : T[K] };
+/** en.json is complete; other languages may be partial and fall back to English key by key. */
+const DICTS: Record<Lang, DeepPartial<Dict>> = { en, 'pt-PT': ptPT, fr };
+/** Gettext-style catalogues: the English source text is the key. Missing entries show the English text. */
+const MSGS: Record<Lang, Record<string, string>> = { en: {}, 'pt-PT': msgPt, fr: msgFr };
 
 type PluralForms = { one: string; other: string };
 type Leaf = string | PluralForms;
@@ -43,9 +52,11 @@ export class I18n {
   private readonly doc = inject(DOCUMENT);
   readonly lang = signal<Lang>(this.initial());
   readonly dict = computed(() => DICTS[this.lang()]);
+  private readonly msgs = computed(() => MSGS[this.lang()]);
   private readonly plurals = computed(() => new Intl.PluralRules(this.lang()));
 
   constructor() {
+    bindTranslator((s) => this.tx(s));
     effect(() => {
       const lang = this.lang();
       this.doc.documentElement.lang = lang;
@@ -69,6 +80,16 @@ export class I18n {
       value = this.plurals().select(n) === 'one' ? value.one : value.other;
     }
     return params ? value.replace(/\{(\w+)\}/g, (m, p: string) => (p in params ? String(params[p]) : m)) : value;
+  };
+
+  /**
+   * Translate an English source string, with optional {placeholders}. Reads the language signal, so templates stay reactive.
+   *   {{ tx('Show all {n}', { n: total }) }}
+   */
+  readonly tx = (text: string, params?: TParams): string => {
+    if (!text) return text;
+    const out = this.msgs()[text] ?? text;
+    return params ? out.replace(/\{(\w+)\}/g, (m, p: string) => (p in params ? String(params[p]) : m)) : out;
   };
 
   set(lang: Lang): void {
@@ -104,8 +125,8 @@ export class I18n {
     } catch {
       /* ignore */
     }
-    const nav = this.doc.defaultView?.navigator.language ?? 'en';
-    return nav.toLowerCase().startsWith('pt') ? 'pt-PT' : 'en';
+    const nav = (this.doc.defaultView?.navigator.language ?? 'en').toLowerCase();
+    return nav.startsWith('pt') ? 'pt-PT' : nav.startsWith('fr') ? 'fr' : 'en';
   }
 }
 

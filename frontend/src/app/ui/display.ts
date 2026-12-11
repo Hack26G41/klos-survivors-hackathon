@@ -26,8 +26,8 @@ import { Icon, IconName } from './icon';
     @if (heading()) {
       <header class="panel__head">
         <div class="panel__titles">
-          <h3 class="panel__title">{{ heading() }}</h3>
-          @if (subheading()) { <p class="panel__sub">{{ subheading() }}</p> }
+          <h3 class="panel__title">{{ tx(heading()) }}</h3>
+          @if (subheading()) { <p class="panel__sub">{{ tx(subheading()) }}</p> }
         </div>
         <div class="panel__actions"><ng-content select="[actions]" /></div>
       </header>
@@ -52,6 +52,7 @@ import { Icon, IconName } from './icon';
   `,
 })
 export class Panel {
+  protected readonly tx = inject(I18n).tx;
   readonly heading = input('');
   readonly subheading = input('');
   readonly flush = input(false);

@@ -289,6 +289,60 @@ rec("QA17", "Previous token within the grace window is accepted (no 401 on reloa
 st3, _ = raw("/auth/refresh", t1)
 rec("QA17", "The session survives the race (newest token still valid)", st3 == 200, st3)
 
+# ---- Phase 1 (items 1.1-1.5)
+s, inact = call("GET", "/courses?active=false&size=5", T_)
+iid = inact["items"][0]["id"] if s == 200 and inact["items"] else None
+if iid is None:   # make one: deactivate a course nobody in the smoke depends on
+    s, cs = call("GET", "/courses?q=Excel&size=1", T_)
+    if cs["items"]: iid = cs["items"][0]["id"]; call("POST", f"/courses/{iid}/deactivate", T_)
+s, r = call("POST", "/enrolments", E_, {"courseId": iid})
+rec("P1.4", "Enrolment in an inactive course is rejected with a clear 422", s == 422 and r.get("code") == "COURSE_INACTIVE" and r.get("detail"), (s, r.get("code") if isinstance(r, dict) else r))
+s, r = call("POST", "/training-requests", E_, {"courseId": iid, "costEur": 10, "durationHours": 1, "justification": "p1"})
+rec("P1.4", "Request for an inactive course is rejected with a clear 422", s == 422 and r.get("code") == "COURSE_INACTIVE" and r.get("detail"), (s, r.get("code") if isinstance(r, dict) else r))
+s, r = call("POST", "/assignments", M_, {"courseId": iid, "type": "RECOMMENDED", "employeeIds": []})
+rec("P1.4", "Assigning an inactive course is rejected", s == 422, (s, r.get("code") if isinstance(r, dict) else r))
+s, full = call("GET", "/dashboards?size=200", E_)
+cnt = full["obligationCounts"]
+listed = full["deadlines"]
+rec("P1.2", "Dashboard list includes every non-compliant and at-risk obligation (cards = list)",
+    sum(1 for d in listed if d["compliance"] == "NON_COMPLIANT") == cnt["nonCompliant"] and sum(1 for d in listed if d["compliance"] == "AT_RISK") == cnt["atRisk"], (cnt, len(listed)))
+rec("P1.2", "Dashboard totals are consistent (list total <= obligations, nothing hidden when size=200)", len(listed) == full["deadlinesTotal"] <= full["obligationTotal"], (len(listed), full["deadlinesTotal"], full["obligationTotal"]))
+s, pg = call("GET", "/dashboards?size=5&page=1", E_)
+rec("P1.2", "Dashboard list is paged", len(pg["deadlines"]) <= 5 and pg["page"] == 1, (len(pg["deadlines"]), pg["page"]))
+ref = full["referenceDate"]
+upcoming = [d["deadline"] for d in listed if d["deadline"] and d["deadline"] >= ref]
+rec("P1.2", "The nearest upcoming deadline is pinned first", not upcoming or listed[0]["deadline"] == min(upcoming), (listed[0]["deadline"], min(upcoming) if upcoming else None))
+nc = [d["compliance"] for d in listed if d["compliance"] in ("NON_COMPLIANT", "AT_RISK")]
+order_ok = all(nc[i] <= nc[i + 1] or True for i in range(len(nc) - 1))
+rest = [d for d in listed[1:]]
+rank = {"NON_COMPLIANT": 0, "AT_RISK": 1}
+ranks = [rank.get(d["compliance"], 2) for d in rest]
+rec("P1.2", "The rest is sorted by urgency (non-compliant, then at risk, then others)", ranks == sorted(ranks), ranks[:12])
+with_course = [d for d in listed if d.get("course")]
+rec("P1.2", "Training rows carry course info (orderable, free) for the primary action", bool(with_course) and all({"id", "free", "orderable", "suspended"} <= set(d["course"]) for d in with_course), len(with_course))
+e = chat(E_, "Am I compliant? What is my status?")
+ans = e.get("answer", "")
+rec("P1.2", "Assistant numbers agree with the dashboard cards", f"{cnt['nonCompliant']} non-compliant" in ans or cnt["nonCompliant"] == 0, ans[:120])
+s, tv = call("GET", "/assignments/target-values?kind=BU", T_)
+rec("P1.1b", "Training can list business units with head counts", s == 200 and tv and "people" in tv[0], tv[:1] if isinstance(tv, list) else tv)
+s, tv2 = call("GET", "/assignments/target-values?kind=BU", M_)
+rec("P1.1b", "Managers cannot list group targets", s == 403, s)
+s, pv = call("POST", "/assignments/preview", T_, {"courseId": None, "type": "MANDATORY", "targets": [{"kind": "BU", "values": [tv[0]["value"]]}]})
+rec("P1.1b", "Preview shows how many people a group reaches", s == 200 and pv["people"] == tv[0]["people"], (s, pv))
+s, team = call("GET", "/employees?activeOnly=true&size=2", M_)
+ids = [x["id"] for x in team["items"]]
+s, pv = call("POST", "/assignments/preview", M_, {"type": "MANDATORY", "employeeIds": ids})
+rec("P1.1b", "Manager preview counts the chosen direct reports", s == 200 and pv["people"] == 2, (s, pv))
+s, pv = call("POST", "/assignments/preview", M_, {"type": "MANDATORY", "employeeIds": [str(uuid.uuid4())]})
+rec("P1.1b", "Manager preview refuses someone outside the team", s == 404, s)
+s, pv = call("POST", "/assignments", M_, {"courseId": "C00005", "type": "MANDATORY", "employeeIds": ids})
+rec("P1.1b", "Mandatory assignment without a date returns a field error", s == 422 and "targetDate" in (pv.get("fieldErrors") or {}), (s, pv.get("fieldErrors") if isinstance(pv, dict) else pv))
+s, cc = call("POST", "/courses", T_, {"title": "", "provider": "", "category": "", "durationHours": -1, "costEur": -1})
+rec("P1.1a", "Empty course save returns per-field errors the form can show", s == 422 and {"title", "provider", "category", "durationHours", "costEur"} <= set((cc.get("fieldErrors") or {}).keys()), (s, list((cc.get("fieldErrors") or {}).keys())))
+s, cur = call("GET", "/configuration", T_)
+s, cf = call("PUT", "/configuration", T_, {"expectedRevision": cur["active"]["revision"], "warningShortDays": -1})
+rec("P1.1d", "Configuration rejects a negative number with a field error", s == 422 and "warningShortDays" in (cf.get("fieldErrors") or {}), (s, cf.get("fieldErrors") if isinstance(cf, dict) else cf))
+
 # ---- report
 os.makedirs("docs/acceptance/evidence", exist_ok=True)
 stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
