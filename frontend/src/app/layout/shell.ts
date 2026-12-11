@@ -1,0 +1,152 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { DatePipe } from '@angular/common';
+import { filter } from 'rxjs';
+import { Api, PageOf } from '../core/api';
+import { Auth, Role, ROLE_PREFIX } from '../core/auth';
+import { ThemeService } from '../core/theme.service';
+import { Avatar, Badge, Button, Icon, IconName, Select, Tooltip } from '../ui';
+import { BrandMark } from './brand-mark';
+
+interface NavItem { path: string; label: string; icon: IconName }
+interface Notice { id: string; title: string; type: string; createdAt: string; readAt: string | null; resourceId: string }
+
+const NAV: Record<Role, [string, string, IconName][]> = {
+  EMPLOYEE: [['dashboard', 'Dashboard', 'dashboard'], ['training', 'My training', 'history'], ['recommendations', 'Recommendations', 'spark'],
+    ['catalogue', 'Catalogue', 'layers'], ['requests', 'Requests', 'file'], ['certifications', 'Certifications', 'shield'],
+    ['paths', 'Learning paths', 'graph'], ['access', 'Platform access', 'globe'], ['assistant', 'Assistant', 'bot']],
+  MANAGER: [['dashboard', 'Dashboard', 'dashboard'], ['reports', 'My team', 'users'], ['assignments', 'Assignments', 'list'],
+    ['recommendations', 'Recommend', 'spark'], ['approvals', 'Approvals', 'checkCircle'], ['compliance', 'Compliance', 'shield'],
+    ['analytics', 'Analytics', 'graph'], ['assistant', 'Assistant', 'bot']],
+  TRAINING: [['executive', 'Executive view', 'dashboard'], ['employees', 'Employees', 'users'], ['imports', 'Imports', 'upload'],
+    ['ifcam', 'IFCAM sync', 'refresh'], ['catalogue', 'Catalogue', 'layers'], ['assignments', 'Assignments', 'list'],
+    ['compliance', 'Compliance', 'shield'], ['certifications', 'Certifications', 'file'], ['paths', 'Learning paths', 'graph'],
+    ['approvals', 'Approvals', 'checkCircle'], ['reports', 'Reports', 'database'], ['configuration', 'Configuration', 'settings'],
+    ['audit', 'Audit', 'history'], ['assistant', 'Assistant', 'bot']],
+  FINANCE: [['approvals', 'Approvals', 'checkCircle'], ['history', 'History', 'history']],
+};
+
+@Component({
+  selector: 'app-shell',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'navOpen.set(false); bellOpen.set(false)' },
+  template: `
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="rail" [class.open]="navOpen()" id="app-nav" aria-label="Main">
+      <div class="rail__brand">
+        <a routerLink="/" class="brand-link" aria-label="Home"><app-brand-mark /></a>
+        <button ui-button variant="ghost" size="sm" [iconOnly]="true" class="rail__close" aria-label="Close menu" (click)="navOpen.set(false)"><ui-icon name="close" /></button>
+      </div>
+      <nav class="rail__nav">
+        @for (n of nav(); track n.path) {
+          <a [routerLink]="n.path" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-item"><ui-icon [name]="n.icon" [size]="18" />{{ n.label }}</a>
+        }
+      </nav>
+      <div class="rail__foot">
+        <ui-avatar [name]="auth.user()?.name ?? ''" [size]="34" />
+        <div class="me"><span class="me-name">{{ auth.user()?.name }}</span><span class="me-mail">{{ auth.user()?.businessUnit }}</span></div>
+      </div>
+    </aside>
+    @if (navOpen()) { <div class="scrim" (click)="navOpen.set(false)" aria-hidden="true"></div> }
+
+    <div class="main-col">
+      <header class="topbar">
+        <button ui-button variant="ghost" [iconOnly]="true" class="menu-btn" aria-label="Open menu" aria-controls="app-nav" [attr.aria-expanded]="navOpen()" (click)="navOpen.set(true)"><ui-icon name="menu" /></button>
+        <ui-badge tone="brand">{{ roleLabel() }}</ui-badge>
+        <div class="top-actions tips-end">
+          @if ((auth.roles().length) > 1) {
+            <ui-select label="" [options]="roleOptions()" [value]="auth.role() ?? ''" (valueChange)="switchTo($event)" aria-label="Switch role" />
+          }
+          <button ui-button variant="ghost" [iconOnly]="true" (click)="theme.toggleDark()" [uiTooltip]="theme.isDark() ? 'Light mode' : 'Dark mode'" [attr.aria-label]="theme.isDark() ? 'Light mode' : 'Dark mode'">
+            <ui-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
+          </button>
+          @if (auth.role() !== 'FINANCE') {
+            <button ui-button variant="ghost" [iconOnly]="true" class="bell" aria-label="Notifications" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
+              <ui-icon name="bell" />@if (unread() > 0) { <span class="bell-count">{{ unread() }}</span> }
+            </button>
+          }
+          <button ui-button variant="soft" size="sm" (click)="auth.logout()">Sign out</button>
+        </div>
+        @if (bellOpen()) {
+          <section class="drop" aria-label="Notifications">
+            <header><strong>Notifications</strong></header>
+            @for (n of notices(); track n.id) {
+              <button class="notice" [class.unread]="!n.readAt" (click)="read(n)">
+                <span>{{ n.title }}</span><small>{{ n.createdAt | date: 'yyyy-MM-dd HH:mm' }}</small>
+              </button>
+            } @empty { <p class="none">No notifications.</p> }
+          </section>
+        }
+      </header>
+      <main id="main" tabindex="-1"><router-outlet /></main>
+    </div>
+  `,
+  styles: `
+    :host { display: grid; grid-template-columns: var(--rail-w) 1fr; min-height: 100dvh; }
+    .skip { position: absolute; left: 12px; top: -48px; z-index: 100; padding: 8px 14px; border-radius: 8px; background: var(--brand); color: var(--on-brand); font-weight: 600; }
+    .skip:focus { top: 12px; }
+    .rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 18px 14px 14px; background: var(--surface); border-right: 1px solid var(--line); }
+    .rail__brand { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 6px; }
+    .brand-link { color: var(--ink); text-decoration: none; border-radius: 10px; }
+    .rail__close { display: none; }
+    .rail__nav { display: flex; flex-direction: column; gap: 2px; }
+    .nav-item { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none; font-weight: 550; font-size: 14.5px; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+    .nav-item:hover { background: var(--surface-2); color: var(--ink); }
+    .nav-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    .nav-item.active { background: var(--paper); color: var(--brand-text); box-shadow: inset 0 0 0 1px var(--line); }
+    .rail__foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 14px 8px 4px; border-top: 1px solid var(--line); }
+    .me { display: flex; flex-direction: column; min-width: 0; } .me-name { font-weight: 650; font-size: 14px; } .me-mail { font-size: 12.5px; color: var(--ink-3); }
+    .main-col { min-width: 0; display: flex; flex-direction: column; }
+    .topbar { position: sticky; top: 0; z-index: 20; height: var(--topbar-h); display: flex; align-items: center; gap: 12px; padding: 0 clamp(12px, 3vw, 32px); background: color-mix(in oklab, var(--paper) 86%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--line); }
+    .menu-btn { display: none; }
+    .top-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+    .bell { position: relative; }
+    .bell-count { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+    .drop { position: absolute; right: clamp(12px, 3vw, 32px); top: calc(var(--topbar-h) - 6px); width: min(380px, 92vw); max-height: 70vh; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); }
+    .drop header { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .notice { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; color: var(--ink); }
+    .notice.unread { background: var(--brand-softer); font-weight: 600; } .notice small { color: var(--ink-3); font-weight: 400; } .none { padding: 16px; color: var(--ink-3); }
+    main { flex: 1; min-width: 0; outline: none; display: flex; flex-direction: column; }
+    .scrim { display: none; }
+    @media (max-width: 900px) {
+      :host { grid-template-columns: 1fr; }
+      .rail { position: fixed; z-index: 60; left: 0; top: 0; width: min(300px, 86vw); transform: translateX(-102%); transition: transform var(--t-med) var(--ease); box-shadow: var(--shadow-pop); visibility: hidden; }
+      .rail.open { transform: none; visibility: visible; } .rail__close { display: inline-flex; }
+      .scrim { display: block; position: fixed; inset: 0; z-index: 50; background: color-mix(in oklab, #04102a 40%, transparent); }
+      .menu-btn { display: inline-flex; }
+    }
+  `,
+})
+export class Shell {
+  protected readonly auth = inject(Auth);
+  protected readonly theme = inject(ThemeService);
+  private readonly api = inject(Api);
+  protected readonly navOpen = signal(false);
+  protected readonly bellOpen = signal(false);
+  protected readonly notices = signal<Notice[]>([]);
+  protected readonly unread = computed(() => this.notices().filter((n) => !n.readAt).length);
+  protected readonly nav = computed<NavItem[]>(() => {
+    const r = this.auth.role();
+    return r ? NAV[r].map(([p, label, icon]) => ({ path: `/${ROLE_PREFIX[r]}/${p}`, label, icon })) : [];
+  });
+  protected readonly roleLabel = computed(() => (this.auth.role() ?? '').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()));
+  protected readonly roleOptions = computed(() => this.auth.roles().map((r) => ({ value: r, label: r.charAt(0) + r.slice(1).toLowerCase() })));
+
+  constructor() {
+    inject(Router).events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.bellOpen.set(false); });
+    effect(() => { if (this.auth.token() && this.auth.role() !== 'FINANCE') this.loadNotices(); });
+  }
+  private loadNotices(): void {
+    this.api.get<{ items: Notice[] }>('/notifications', { size: 20 }).subscribe({ next: (r) => this.notices.set(r.items), error: () => this.notices.set([]) });
+  }
+  protected toggleBell(): void { this.bellOpen.update((v) => !v); if (this.bellOpen()) this.loadNotices(); }
+  protected read(n: Notice): void {
+    if (n.readAt) return;
+    this.api.post(`/notifications/${n.id}/read`).subscribe(() => this.loadNotices());
+  }
+  protected switchTo(r: string): void {
+    if (r && r !== this.auth.role()) this.auth.switchRole(r as Role).subscribe();
+  }
+}
+void ({} as PageOf<unknown>);

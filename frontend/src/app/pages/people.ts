@@ -1,0 +1,144 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { of } from 'rxjs';
+import { Act, idemKey } from '../core/act';
+import { Api, PageOf } from '../core/api';
+import { Auth } from '../core/auth';
+import { Query } from '../core/query';
+import { PageFrame } from '../shared/page';
+import { Grid, GridCol, Row } from '../shared/grid';
+import { Badge, Button, Checkbox, Input, Modal, Panel, Select, Segmented, Tabs } from '../ui';
+import { tone, label } from '../core/status';
+
+/* Team (manager) or all employees (training), scope applied by the server. */
+@Component({
+  selector: 'app-employees',
+  imports: [PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page [title]="auth.role() === 'MANAGER' ? 'My team' : 'Employees'" subtitle="Compliance status per person. Open a person for their history and obligations." [loading]="q.loading()" [error]="q.error()">
+      <div class="row filters">
+        <ui-input label="Search name or email" icon="search" type="search" [(value)]="search" />
+        <ui-segmented label="Status" [options]="statuses" [(value)]="status" />
+      </div>
+      <ui-panel [flush]="true">
+        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Employees" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
+      </ui-panel>
+    </app-page>
+    <ng-template #act let-r><a ui-button size="sm" [routerLink]="base() + '/' + r['id']">Open</a></ng-template>
+  `,
+  styles: `.filters { align-items: flex-end; flex-wrap: wrap; }`,
+})
+export class Employees {
+  protected readonly auth = inject(Auth); private readonly api = inject(Api);
+  protected readonly search = signal(''); protected readonly status = signal(''); protected readonly page = signal(0);
+  protected readonly statuses = [{ value: '', label: 'All' }, { value: 'NON_COMPLIANT', label: 'Non-compliant' }, { value: 'AT_RISK', label: 'At risk' }, { value: 'COMPLIANT', label: 'Compliant' }];
+  protected readonly cols: GridCol[] = [
+    { key: 'name', label: 'Name', sortable: true }, { key: 'jobTitle', label: 'Job title' }, { key: 'businessUnit', label: 'BU' }, { key: 'team', label: 'Team' },
+    { key: 'managerName', label: 'Manager' }, { key: 'active', label: 'Active', kind: 'bool' }, { key: 'complianceStatus', label: 'Compliance', kind: 'badge' },
+  ];
+  protected readonly base = computed(() => (this.auth.role() === 'MANAGER' ? '/manager/reports' : '/training/employees'));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees', { q: this.search(), status: this.status(), page: this.page() }));
+  constructor() { effect(() => { this.search(); this.status(); untracked(() => this.page.set(0)); }); }
+}
+
+@Component({
+  selector: 'app-employee-detail',
+  imports: [PageFrame, Panel, Grid, Badge, Tabs, RouterLink, Button],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page [title]="$any(emp.data()?.['name']) ?? 'Employee'" subtitle="Profile, learning history and obligations." [loading]="emp.loading()" [error]="emp.error()">
+      <div actions><a ui-button [routerLink]="back()">Back</a></div>
+      @if (emp.data(); as e) {
+        <ui-panel heading="Profile">
+          <dl class="dl">
+            <dt>Job title</dt><dd>{{ e['jobTitle'] ?? '—' }}</dd><dt>Business unit</dt><dd>{{ e['businessUnit'] ?? '—' }}</dd>
+            <dt>Team</dt><dd>{{ e['team'] ?? '—' }}</dd><dt>Manager</dt><dd>{{ e['managerName'] ?? '—' }}</dd>
+            <dt>Status</dt><dd><ui-badge [tone]="tone($any(e['complianceStatus']))">{{ label($any(e['complianceStatus'])) }}</ui-badge></dd>
+          </dl>
+        </ui-panel>
+      }
+      <ui-tabs [tabs]="tabs" [(active)]="tab" label="Employee sections" />
+      @if (tab() === 'history') {
+        <ui-panel [flush]="true"><app-grid [cols]="hCols" [rows]="hist.data()?.items ?? []" caption="Learning history" [page]="0" [size]="100" [total]="0" emptyText="No learning records." /></ui-panel>
+      } @else {
+        <ui-panel [flush]="true"><app-grid [cols]="oCols" [rows]="obl.data()?.items ?? []" caption="Obligations" emptyText="No obligations." [page]="0" [size]="100" [total]="0" /></ui-panel>
+      }
+    </app-page>
+  `,
+  styles: `.dl { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; } dt { color: var(--ink-3); font-weight: 600; } dd { margin: 0; }`,
+})
+export class EmployeeDetail {
+  readonly id = input.required<string>();
+  private readonly api = inject(Api); private readonly auth = inject(Auth);
+  protected readonly tone = tone; protected readonly label = label;
+  protected readonly tab = signal('history');
+  protected readonly tabs = [{ id: 'history', label: 'Learning history' }, { id: 'obligations', label: 'Obligations' }];
+  protected readonly back = computed(() => (this.auth.role() === 'MANAGER' ? '/manager/reports' : '/training/employees'));
+  protected readonly emp = new Query(() => this.api.get<Row>(`/employees/${this.id()}`));
+  protected readonly hist = new Query(() => this.api.get<PageOf<Row>>(`/employees/${this.id()}/learning-history`, { size: 100 }));
+  protected readonly obl = new Query(() => this.api.get<PageOf<Row>>('/compliance', { employeeId: this.id(), size: 100 }));
+  protected readonly hCols: GridCol[] = [
+    { key: 'title', label: 'Activity' }, { key: 'provider', label: 'Provider' }, { key: 'activityDate', label: 'Date', kind: 'date' },
+    { key: 'hours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'completed', label: 'Completed', kind: 'bool' },
+  ];
+  protected readonly oCols: GridCol[] = [
+    { key: 'title', label: 'Obligation' }, { key: 'kind', label: 'Kind' }, { key: 'deadline', label: 'Deadline', kind: 'date' },
+    { key: 'trainingStatus', label: 'Training', kind: 'badge' }, { key: 'compliance', label: 'Compliance', kind: 'badge' },
+  ];
+}
+
+/* Assignments (manager: direct reports; training: individuals or groups) and recommendations. */
+@Component({
+  selector: 'app-assignments',
+  imports: [PageFrame, Grid, Panel, Button, Modal, Input, Select, Segmented, Checkbox],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="Assignments" subtitle="Mandatory assignments need a target date; identical open assignments are never duplicated." [loading]="q.loading()" [error]="q.error()">
+      <div actions><button ui-button variant="primary" (click)="open.set(true)">New assignment</button></div>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Assignments" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+    </app-page>
+    <ui-modal [(open)]="open" heading="New assignment" width="560px">
+      <div class="stack">
+        <ui-input label="Course (id, e.g. C00005)" [(value)]="courseId" [error]="fe()['courseId'] ?? ''" />
+        <ui-segmented label="Type" [options]="types" [(value)]="type" />
+        @if (type() === 'MANDATORY') { <ui-input label="Target date (YYYY-MM-DD)" [(value)]="targetDate" [error]="fe()['targetDate'] ?? ''" /> }
+        @if (isTraining()) {
+          <ui-select label="Target kind" [options]="kinds" [(value)]="kind" />
+          <ui-input label="Values (comma separated: ids, BU names, departments or roles)" [(value)]="values" />
+        } @else {
+          <fieldset class="team"><legend>Team members</legend>
+            @for (e of team.data()?.items ?? []; track e['id']) { <ui-checkbox [label]="'' + e['name']" [value]="picked().has('' + e['id'])" (valueChange)="toggle('' + e['id'], $event)" /> }
+          </fieldset>
+        }
+      </div>
+      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" [loading]="busy()" (click)="submit()">Assign</button></div>
+    </ui-modal>
+  `,
+  styles: `.team { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; max-height: 220px; overflow: auto; display: grid; gap: 6px; } legend { font-weight: 600; font-size: 13px; padding: 0 6px; }`,
+})
+export class Assignments {
+  private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly acts = inject(Act);
+  protected readonly isTraining = computed(() => this.auth.role() === 'TRAINING');
+  protected readonly page = signal(0); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
+  protected readonly courseId = signal(''); protected readonly type = signal('MANDATORY'); protected readonly targetDate = signal(''); protected readonly kind = signal('BU'); protected readonly values = signal('');
+  protected readonly types = [{ value: 'MANDATORY', label: 'Mandatory' }, { value: 'RECOMMENDED', label: 'Recommended' }];
+  protected readonly kinds = [{ value: 'EMPLOYEE', label: 'Employee ids' }, { value: 'BU', label: 'Business unit' }, { value: 'DEPARTMENT', label: 'Department' }, { value: 'ROLE', label: 'Role' }];
+  protected readonly cols: GridCol[] = [
+    { key: 'employeeName', label: 'Employee', sortable: true }, { key: 'courseTitle', label: 'Course' }, { key: 'type', label: 'Type', kind: 'badge' },
+    { key: 'assignedDate', label: 'Assigned', kind: 'date' }, { key: 'targetDate', label: 'Target', kind: 'date' }, { key: 'state', label: 'State', kind: 'badge' },
+  ];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/assignments', { page: this.page() }));
+  protected readonly picked = signal(new Set<string>());
+  protected readonly team = new Query(() => (this.auth.role() === 'MANAGER' ? this.api.get<PageOf<Row>>('/employees', { size: 100 }) : of({ items: [], page: 0, size: 100, total: 0 } as PageOf<Row>)));
+  protected toggle(id: string, on: boolean): void { this.picked.update((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; }); }
+  protected submit(): void {
+    const list = this.isTraining() ? this.values().split(',').map((x) => x.trim()).filter(Boolean) : [...this.picked()];
+    const body: Record<string, unknown> = { courseId: this.courseId().trim(), type: this.type(), targetDate: this.type() === 'MANDATORY' ? this.targetDate() || null : null };
+    if (this.isTraining()) body['targets'] = [{ kind: this.kind(), values: list }]; else body['employeeIds'] = list;
+    this.busy.set(true); this.fe.set({});
+    this.acts.run(this.api.post<{ created: number; requested: number }>('/assignments', body, idemKey()), 'Assignment created',
+      () => { this.busy.set(false); this.open.set(false); this.q.reload(); }, () => this.busy.set(false));
+  }
+}
+void Select;

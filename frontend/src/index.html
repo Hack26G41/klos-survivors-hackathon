@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>KLX Learning Hub</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="description" content="KLX Learning Hub - training management for Employee, Manager, Training and Finance">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <script>
+    // Apply saved theme before Angular boots, so dark mode never flashes white.
+    try {
+      var s = JSON.parse(localStorage.getItem('klx-hub.brand') || '{}');
+      var dark = s.mode === 'dark' || ((!s.mode || s.mode === 'system') && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      if (s.primary) document.documentElement.style.setProperty('--brand', s.primary);
+      if (s.secondary) document.documentElement.style.setProperty('--accent', s.secondary);
+      var lang = localStorage.getItem('klx-hub.lang') || ((navigator.language || '').toLowerCase().indexOf('pt') === 0 ? 'pt-PT' : 'en');
+      document.documentElement.lang = lang;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <app-root></app-root>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml .
+COPY .mvn .mvn
+RUN mvn -q -B -DskipTests dependency:go-offline
+COPY src src
+RUN mvn -q -B -DskipTests package
+
+FROM eclipse-temurin:21-jre
+RUN useradd -r -u 10001 klx
+WORKDIR /app
+COPY --from=build /src/target/*.jar app.jar
+USER klx
+EXPOSE 8080
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

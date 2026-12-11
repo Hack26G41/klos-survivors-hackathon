@@ -1,0 +1,219 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Act, idemKey } from '../core/act';
+import { Api, PageOf } from '../core/api';
+import { Query } from '../core/query';
+import { PageFrame } from '../shared/page';
+import { RequestDialog } from '../shared/request-dialog';
+import { Grid, GridCol, Row } from '../shared/grid';
+import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
+import { Badge, Button, Checkbox, Input, Modal, Panel, Progress, Select } from '../ui';
+import { label, tone } from '../core/status';
+
+@Component({
+  selector: 'app-employee-dashboard',
+  imports: [PageFrame, Panel, Kpi, KpiGrid, Grid, Badge, RouterLink, Button],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="My dashboard" subtitle="Your obligations, deadlines and status as of the reference date." [loading]="q.loading()" [error]="q.error()">
+      @if (q.data(); as d) {
+        <div class="row"><ui-badge [tone]="tone(d['status'])" [dot]="true">Overall: {{ label(d['status']) }}</ui-badge><span class="ref">Reference date {{ d['referenceDate'] }}</span></div>
+        <app-kpi-grid>
+          <app-kpi label="Compliant" [value]="d['obligationCounts']?.compliant ?? 0" />
+          <app-kpi label="At risk" [value]="d['obligationCounts']?.atRisk ?? 0" />
+          <app-kpi label="Non-compliant" [value]="d['obligationCounts']?.nonCompliant ?? 0" />
+        </app-kpi-grid>
+        <ui-panel heading="Upcoming and overdue" subheading="Mandatory trainings and certifications" [flush]="true">
+          <app-grid [cols]="cols" [rows]="d['deadlines'] ?? []" caption="Obligations and deadlines" emptyText="You have no obligations." [page]="0" [size]="200" [total]="0" />
+        </ui-panel>
+        <div class="row"><a ui-button routerLink="/employee/catalogue">Browse catalogue</a><a ui-button routerLink="/employee/assistant">Ask the assistant</a></div>
+      }
+    </app-page>
+  `,
+  styles: `.ref { color: var(--ink-3); font-size: 13.5px; }`,
+})
+export class EmployeeDashboard {
+  private readonly api = inject(Api);
+  protected readonly tone = tone; protected readonly label = label;
+  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/dashboards'));
+  protected readonly cols: GridCol[] = [
+    { key: 'title', label: 'Obligation' }, { key: 'kind', label: 'Kind' }, { key: 'deadline', label: 'Deadline', kind: 'date', sortable: true },
+    { key: 'trainingStatus', label: 'Training', kind: 'badge' }, { key: 'compliance', label: 'Compliance', kind: 'badge' },
+  ];
+}
+void [Bars, STATUS_COLOR];
+
+@Component({
+  selector: 'app-my-training',
+  imports: [PageFrame, Panel, Grid],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="My training" subtitle="Everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()">
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Learning history" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" emptyText="No learning records yet." /></ui-panel>
+    </app-page>
+  `,
+})
+export class MyTraining {
+  private readonly api = inject(Api);
+  protected readonly page = signal(0);
+  protected readonly cols: GridCol[] = [
+    { key: 'title', label: 'Activity' }, { key: 'provider', label: 'Provider' }, { key: 'activityDate', label: 'Date', kind: 'date', sortable: true },
+    { key: 'hours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'progress', label: 'Progress' }, { key: 'completed', label: 'Completed', kind: 'bool' },
+  ];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees/me/learning-history', { page: this.page() }));
+}
+
+@Component({
+  selector: 'app-recommendations',
+  imports: [PageFrame, Panel, Grid, Button],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="Recommendations" subtitle="Courses recommended to you. Accepting one adds it to your plan." [loading]="q.loading()" [error]="q.error()">
+      <div actions><button ui-button variant="primary" (click)="accept(true)" [disabled]="!(q.data()?.items?.length)">Accept all</button></div>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Recommendations" emptyText="No recommendations right now." [actionsTpl]="act" [page]="0" [size]="100" [total]="0" /></ui-panel>
+    </app-page>
+    <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="accept(false, r['id'])">Accept</button></ng-template>
+  `,
+})
+export class Recommendations {
+  private readonly api = inject(Api); private readonly acts = inject(Act);
+  protected readonly cols: GridCol[] = [{ key: 'courseTitle', label: 'Course' }, { key: 'assignedDate', label: 'Recommended', kind: 'date' }, { key: 'state', label: 'State', kind: 'badge' }];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/recommendations', { size: 100 }));
+  protected accept(all: boolean, id?: unknown): void {
+    this.acts.run(this.api.post('/recommendations/accept', all ? { all: true } : { ids: [id] }, idemKey()), 'Recommendation accepted', () => this.q.reload());
+  }
+}
+
+@Component({
+  selector: 'app-requests',
+  imports: [PageFrame, Panel, Grid, Button, RequestDialog],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()">
+ <div actions><button ui-button variant="primary" (click)="open.set(true)">New request</button></div>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" emptyText="You have not made any requests. Start from the catalogue." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+    </app-page>
+    <app-request-dialog [(open)]="open" (done)="q.reload()" />
+  `,
+})
+export class Requests {
+  protected readonly open = signal(false);
+  private readonly api = inject(Api);
+  protected readonly page = signal(0);
+  protected readonly cols: GridCol[] = [
+    { key: 'id', label: 'Request', kind: 'mono' }, { key: 'courseTitle', label: 'Course' }, { key: 'costEur', label: 'Cost', kind: 'eur', align: 'end' },
+    { key: 'requestDate', label: 'Requested', kind: 'date' }, { key: 'currentStage', label: 'Waiting for', kind: 'badge' }, { key: 'state', label: 'State', kind: 'badge' },
+  ];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/training-requests', { page: this.page() }));
+}
+
+/* Certifications: employees register; Training validates. */
+@Component({
+  selector: 'app-certifications',
+  imports: [PageFrame, Panel, Grid, Button, Modal, Input, Checkbox],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="Certifications" [subtitle]="training() ? 'Validate or reject certification evidence.' : 'Register certifications with evidence so renewals can be tracked.'" [loading]="q.loading()" [error]="q.error()">
+      @if (!training()) { <div actions><button ui-button variant="primary" (click)="open.set(true)">Register certification</button></div> }
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Certifications" [actionsTpl]="training() ? act : null" emptyText="No certifications." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+    </app-page>
+    <ng-template #act let-r>
+      @if (r['validationState'] === 'PENDING') {
+        <div class="row"><button ui-button size="sm" variant="primary" (click)="validate(r, 'VALIDATED')">Validate</button><button ui-button size="sm" variant="danger" (click)="validate(r, 'REJECTED')">Reject</button></div>
+      }
+    </ng-template>
+    <ui-modal [(open)]="open" heading="Register certification" width="560px">
+      <div class="stack">
+        <ui-input label="Name" [(value)]="f.name" [error]="fe()['name'] ?? ''" />
+        <ui-input label="Issuer" [(value)]="f.issuer" [error]="fe()['issuer'] ?? ''" />
+        <div class="row"><ui-input label="Obtained (YYYY-MM-DD)" [(value)]="f.obtained" [error]="fe()['obtainedDate'] ?? ''" /><ui-input label="Expires (YYYY-MM-DD)" [(value)]="f.expires" [error]="fe()['expirationDate'] ?? ''" /></div>
+        <ui-input label="Evidence reference" [(value)]="f.evidence" [error]="fe()['evidenceReference'] ?? ''" hint="A reference to where the evidence is stored, not the document itself." />
+        <ui-checkbox label="Relevant to my role" [(value)]="f.relevant" />
+      </div>
+      <div footer><button ui-button variant="ghost" (click)="open.set(false)">Cancel</button><button ui-button variant="primary" [loading]="busy()" (click)="submit()">Register</button></div>
+    </ui-modal>
+  `,
+})
+export class Certifications {
+  private readonly api = inject(Api); private readonly acts = inject(Act);
+  private readonly auth = inject(Auth);
+  protected readonly training = computed(() => this.auth.role() === 'TRAINING');
+  protected readonly page = signal(0); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
+  protected readonly f = { name: signal(''), issuer: signal(''), obtained: signal(''), expires: signal(''), evidence: signal(''), relevant: signal(true) };
+  protected readonly cols: GridCol[] = [
+    { key: 'employeeName', label: 'Employee' }, { key: 'name', label: 'Certification' }, { key: 'issuer', label: 'Issuer' },
+    { key: 'expirationDate', label: 'Expires', kind: 'date', sortable: true }, { key: 'validationState', label: 'Validation', kind: 'badge' },
+  ];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/certifications', { page: this.page() }));
+  protected submit(): void {
+    this.busy.set(true); this.fe.set({});
+    this.acts.run(this.api.post('/certifications', { name: this.f.name(), issuer: this.f.issuer(), obtainedDate: this.f.obtained() || null, expirationDate: this.f.expires() || null,
+      evidenceReference: this.f.evidence(), roleRelevant: this.f.relevant() }, idemKey()), 'Certification registered — pending validation',
+      () => { this.busy.set(false); this.open.set(false); this.q.reload(); }, () => this.busy.set(false));
+  }
+  protected validate(r: Row, decision: string): void {
+    this.acts.run(this.api.post(`/certifications/${r['id']}/validation`, { decision }), decision === 'VALIDATED' ? 'Certification validated' : 'Certification rejected', () => this.q.reload());
+  }
+}
+
+import { Auth } from '../core/auth';
+
+/* Learning paths and platform access (read-only). */
+@Component({
+  selector: 'app-paths',
+  imports: [PageFrame, Panel, Badge, Progress],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="Learning paths" subtitle="Progress counts mandatory modules with completion evidence. A path with no mandatory modules shows no progress." [loading]="q.loading()" [error]="q.error()">
+      <h2 class="sec">Assigned paths</h2>
+      @for (a of assignments(); track a['assignmentId']) {
+        <ui-panel [heading]="a['pathName'] + (a['employeeName'] ? ' — ' + a['employeeName'] : '')" [subheading]="'Target ' + (a['targetDate'] ?? 'not set')">
+          @if (a['progressAvailable']) {
+            <ui-progress [value]="a['progress']" [label]="a['completedMandatoryModules'] + ' of ' + a['mandatoryModules'] + ' mandatory modules (' + a['progress'] + '%)'" />
+          } @else { <p class="muted">Progress is not available (no mandatory modules).</p> }
+          <ul class="mods">
+            @for (m of a['modules']; track m.moduleId) {
+              <li><span>{{ m.sequence }}. {{ m.courseId }}</span>
+                @if (m.mandatory) { <ui-badge tone="brand">Mandatory</ui-badge> }
+                <ui-badge [tone]="m.complete ? 'success' : 'neutral'">{{ m.complete ? 'Complete' : 'Not complete' }}</ui-badge>
+                @if (m.completionDate) { <small>{{ m.completionDate }}</small> }</li>
+            }
+          </ul>
+        </ui-panel>
+      } @empty { <p class="muted">No learning path is assigned.</p> }
+      <h2 class="sec">Path definitions</h2>
+      @for (p of paths(); track p['id']) {
+        <ui-panel [heading]="p['name']" [subheading]="p['modules'].length + ' modules'">
+          <ol class="mods">@for (m of p['modules']; track m.moduleId) { <li><span>{{ m.sequence }}. {{ m.courseTitle }}</span>@if (m.mandatory) { <ui-badge tone="brand">Mandatory</ui-badge> }</li> }</ol>
+        </ui-panel>
+      }
+    </app-page>
+  `,
+  styles: `.mods { list-style: none; padding: 0; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; } li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .sec { font-size: 18px; margin-top: 8px; } .muted { color: var(--ink-3); } small { color: var(--ink-3); }`,
+})
+export class Paths {
+  private readonly api = inject(Api);
+  protected readonly q = new Query(() => this.api.get<{ paths: Record<string, any>[]; assignments?: Record<string, any>[] }>('/learning-paths'));
+  protected readonly paths = computed(() => this.q.data()?.paths ?? []);
+  protected readonly assignments = computed(() => this.q.data()?.assignments ?? []);
+}
+
+@Component({
+  selector: 'app-access',
+  imports: [PageFrame, Panel, Grid],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-page title="Platform access" subtitle="Your entitlements per learning platform. Unknown means the source has no entitlement record." [loading]="q.loading()" [error]="q.error()">
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Platform access" emptyText="No access records." [page]="0" [size]="100" [total]="0" /></ui-panel>
+    </app-page>
+  `,
+})
+export class Access {
+  private readonly api = inject(Api);
+  protected readonly cols: GridCol[] = [
+    { key: 'employeeName', label: 'Employee' }, { key: 'provider', label: 'Platform' }, { key: 'entitlement', label: 'Entitlement', kind: 'badge' },
+    { key: 'renewalDate', label: 'Renewal', kind: 'date' }, { key: 'activityRecords', label: 'Activity records', kind: 'num', align: 'end' },
+  ];
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/platform-access', { size: 100 }));
+}
+void [Input];
