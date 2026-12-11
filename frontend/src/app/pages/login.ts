@@ -27,6 +27,7 @@ const DEMO: { role: Role; label: string; login: string; hint: string }[] = [
         <p class="sub">Choose the role you want to work as. A session holds one role at a time.</p>
         <ui-segmented label="Role" [options]="roles" [value]="role()" (valueChange)="pick($any($event))" />
         <p class="hint">{{ hint() }}</p>
+        @if (auth.notice()) { <p class="notice" role="status">{{ auth.notice() | tx }}</p> }
         <ui-input label="Login" name="login" autocomplete="username" [(value)]="login" [error]="shown()['login'] ?? ''" />
         <ui-input label="Password" type="password" name="password" autocomplete="current-password" [(value)]="password" [error]="shown()['password'] ?? error()" />
         <button ui-button variant="primary" size="lg" [block]="true" [loading]="busy()" type="submit">{{ 'Sign in' | tx }}</button>
@@ -40,10 +41,11 @@ const DEMO: { role: Role; label: string; login: string; hint: string }[] = [
       border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-pop); }
     h1 { font-size: 28px; } .sub, .hint, .demo { color: var(--ink-2); font-size: 14px; } .hint { color: var(--ink-3); margin-top: -6px; }
     .demo { font-size: 12.5px; color: var(--ink-3); }
+    .notice { padding: 10px 12px; border-radius: 10px; background: var(--warning-soft, var(--surface-2)); border: 1px solid var(--warning); color: var(--ink); font-size: 14px; }
   `,
 })
 export class Login {
-  private readonly auth = inject(Auth);
+  protected readonly auth = inject(Auth);
   private readonly router = inject(Router);
   protected readonly roles = DEMO.map((d) => ({ value: d.role, label: d.label }));
   protected readonly role = signal<Role>('EMPLOYEE');
@@ -60,7 +62,7 @@ export class Login {
     if (Object.keys(validateLogin(this.login(), this.password())).length) return;      // blocked until valid
     this.busy.set(true); this.error.set('');
     this.auth.login(this.login(), this.password(), this.role()).subscribe({
-      next: (r) => { this.busy.set(false); this.router.navigateByUrl(ROLE_HOME[r.role]); },
+      next: (r) => { this.busy.set(false); this.auth.notice.set(''); this.router.navigateByUrl(ROLE_HOME[r.role]); },
       error: (e) => { this.busy.set(false); this.error.set(toProblem(e).detail); },
     });
   }

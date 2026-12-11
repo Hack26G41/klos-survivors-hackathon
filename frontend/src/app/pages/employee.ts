@@ -16,7 +16,7 @@ import { label, tone } from '../core/status';
   imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Grid, Badge, RouterLink, Button, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="My dashboard" subtitle="Your obligations, deadlines and status as of the reference date." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="My dashboard" subtitle="Your obligations, deadlines and status as of the reference date." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (q.data(); as d) {
         <div class="row"><ui-badge [tone]="tone(d['status'])" [dot]="true">Overall: {{ label(d['status']) }}</ui-badge><span class="ref">Reference date {{ d['referenceDate'] }}</span></div>
         <app-kpi-grid>
@@ -74,19 +74,20 @@ void [Bars, STATUS_COLOR];
   imports: [PageFrame, Panel, Grid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="My training" subtitle="Everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()">
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Learning history" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" emptyText="No learning records yet." /></ui-panel>
+    <app-page title="My training" subtitle="Everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Learning history" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" emptyText="No learning records yet." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" /></ui-panel>
     </app-page>
   `,
 })
 export class MyTraining {
   private readonly api = inject(Api);
-  protected readonly page = signal(0);
+  protected readonly page = signal(0); protected readonly size = signal(25);
   protected readonly cols: GridCol[] = [
     { key: 'title', label: 'Activity' }, { key: 'provider', label: 'Provider' }, { key: 'activityDate', label: 'Date', kind: 'date', sortable: true },
     { key: 'hours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'progress', label: 'Progress' }, { key: 'completed', label: 'Completed', kind: 'bool' },
   ];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees/me/learning-history', { page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees/me/learning-history', { page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/employees/me/learning-history');
 }
 
 @Component({
@@ -94,9 +95,9 @@ export class MyTraining {
   imports: [Tx, PageFrame, Panel, Grid, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Recommendations" subtitle="Courses recommended to you. Accepting one adds it to your plan." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Recommendations" subtitle="Courses recommended to you. Accepting one adds it to your plan." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><button ui-button variant="primary" (click)="accept(true)" [disabled]="!(q.data()?.items?.length)">{{ 'Accept all' | tx }}</button></div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Recommendations" emptyText="No recommendations right now." [actionsTpl]="act" [page]="0" [size]="100" [total]="0" /></ui-panel>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Recommendations" emptyText="No recommendations right now." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" [actionsTpl]="act" [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
     <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="accept(false, r['id'])">{{ 'Accept' | tx }}</button></ng-template>
   `,
@@ -115,9 +116,9 @@ export class Recommendations {
   imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
  <div actions><button ui-button variant="primary" (click)="open.set(true)">{{ 'New request' | tx }}</button></div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" emptyText="You have not made any requests. Start from the catalogue." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" emptyText="You have not made any requests." emptyActionLabel="Start from the catalogue" [emptyActionLink]="'/employee/catalogue'" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
     </app-page>
     <app-request-dialog [(open)]="open" (done)="q.reload()" />
   `,
@@ -125,12 +126,13 @@ export class Recommendations {
 export class Requests {
   protected readonly open = signal(false);
   private readonly api = inject(Api);
-  protected readonly page = signal(0);
+  protected readonly page = signal(0); protected readonly size = signal(25);
   protected readonly cols: GridCol[] = [
     { key: 'id', label: 'Request', kind: 'mono' }, { key: 'courseTitle', label: 'Course' }, { key: 'costEur', label: 'Cost', kind: 'eur', align: 'end' },
     { key: 'requestDate', label: 'Requested', kind: 'date' }, { key: 'currentStage', label: 'Waiting for', kind: 'badge' }, { key: 'state', label: 'State', kind: 'badge' },
   ];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/training-requests', { page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/training-requests', { page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/training-requests');
 }
 
 /* Certifications: employees register; Training validates. */
@@ -139,9 +141,9 @@ export class Requests {
   imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Input, Checkbox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Certifications" [subtitle]="training() ? 'Validate or reject certification evidence.' : 'Register certifications with evidence so renewals can be tracked.'" [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Certifications" [subtitle]="training() ? 'Validate or reject certification evidence.' : 'Register certifications with evidence so renewals can be tracked.'" [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (!training()) { <div actions><button ui-button variant="primary" (click)="open.set(true)">{{ 'Register certification' | tx }}</button></div> }
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Certifications" [actionsTpl]="training() ? act : null" emptyText="No certifications." [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Certifications" [actionsTpl]="training() ? act : null" emptyText="No certifications." [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
     </app-page>
     <ng-template #act let-r>
       @if (r['validationState'] === 'PENDING') {
@@ -165,13 +167,14 @@ export class Certifications {
   private readonly api = inject(Api); private readonly acts = inject(Act);
   private readonly auth = inject(Auth);
   protected readonly training = computed(() => this.auth.role() === 'TRAINING');
-  protected readonly page = signal(0); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
+  protected readonly page = signal(0); protected readonly size = signal(25); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
   protected readonly f = { name: signal(''), issuer: signal(''), obtained: signal(''), expires: signal(''), evidence: signal(''), relevant: signal(true) };
   protected readonly cols: GridCol[] = [
     { key: 'employeeName', label: 'Employee' }, { key: 'name', label: 'Certification' }, { key: 'issuer', label: 'Issuer' },
     { key: 'expirationDate', label: 'Expires', kind: 'date', sortable: true }, { key: 'validationState', label: 'Validation', kind: 'badge' }, { key: 'validity', label: 'Validity', kind: 'badge' },
   ];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/certifications', { page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/certifications', { page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/certifications');
   protected readonly attempted = signal(false);
   protected readonly clientErrors = computed(() => validateCertification({ name: this.f.name(), issuer: this.f.issuer(), obtained: this.f.obtained(), expires: this.f.expires(), evidence: this.f.evidence() }));
   /** Inline errors show after the first submit attempt; server field errors are merged on top. */
@@ -199,7 +202,7 @@ import { mapServerErrors, validateCertification } from '../core/validators';
   imports: [PageFrame, Panel, Badge, Progress],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Learning paths" subtitle="Progress counts mandatory modules with completion evidence. A path with no mandatory modules shows no progress." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Learning paths" subtitle="Progress counts mandatory modules with completion evidence. A path with no mandatory modules shows no progress." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <h2 class="sec">Assigned paths</h2>
       @for (a of assignments(); track a['assignmentId']) {
         <ui-panel [heading]="a['pathName'] + (a['employeeName'] ? ' — ' + a['employeeName'] : '')" [subheading]="'Target ' + (a['targetDate'] ?? 'not set')">
@@ -238,7 +241,7 @@ export class Paths {
   imports: [PageFrame, Panel, Grid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Platform access" subtitle="Your entitlements per learning platform. Unknown means the source has no entitlement record." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Platform access" subtitle="Your entitlements per learning platform. Unknown means the source has no entitlement record." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Platform access" emptyText="No access records." [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
   `,

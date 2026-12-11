@@ -2,7 +2,7 @@
 """API-level acceptance smoke for AT01-AT17. Usage: scripts/smoke.py [base-url]
 Writes a PASS/FAIL/NOT RUN table to docs/acceptance/evidence/smoke-report.md.
 Runs against a freshly imported database (it creates assignments, requests and a configuration revision)."""
-import csv, io, json, os, sys, time, urllib.request, urllib.error, uuid, datetime
+import csv, io, json, os, sys, time, urllib.request, urllib.error, urllib.parse, uuid, datetime
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080") + "/api/v1"
 PW = os.environ.get("KLX_DEMO_PASSWORD", "Demo!2026")
@@ -342,6 +342,83 @@ rec("P1.1a", "Empty course save returns per-field errors the form can show", s =
 s, cur = call("GET", "/configuration", T_)
 s, cf = call("PUT", "/configuration", T_, {"expectedRevision": cur["active"]["revision"], "warningShortDays": -1})
 rec("P1.1d", "Configuration rejects a negative number with a field error", s == 422 and "warningShortDays" in (cf.get("fieldErrors") or {}), (s, cf.get("fieldErrors") if isinstance(cf, dict) else cf))
+
+# ---- Phase 2 (items 2.5-2.7 server side)
+s, r = call("GET", "/search?q=a", E_)
+rec("P2.5", "Search needs at least 2 characters", s == 400, s)
+s, r = call("GET", "/search?q=excel", E_)
+rec("P2.5", "Employee search returns courses and no people", s == 200 and r["people"] == [] and all(c["active"] for c in r["courses"]), (s, len(r["courses"]) if s == 200 else r))
+s, rt = call("GET", "/search?q=excel", T_)
+rec("P2.5", "Training search may include inactive courses (same rule as the catalogue)", s == 200 and len(rt["courses"]) >= len(r["courses"]), (len(rt["courses"]), len(r["courses"])))
+s, team = call("GET", "/employees?size=100", M_)
+tnames = {x["name"] for x in team["items"]}
+probe = team["items"][0]["name"].split()[0]
+s, rm = call("GET", "/search?q=" + urllib.parse.quote(probe), M_)
+rec("P2.5", "Manager search finds people only inside their scope", s == 200 and rm["people"] and all(x["name"] in tnames for x in rm["people"]), (s, [x["name"] for x in rm["people"]][:3]))
+s, ra = call("GET", "/search?q=" + urllib.parse.quote(probe), T_)
+rec("P2.5", "Training search reaches people across the organisation", s == 200 and len(ra["people"]) >= len(rm["people"]), (len(ra["people"]), len(rm["people"])))
+s, _ = call("GET", "/search?q=excel", F_)
+rec("P2.5", "Finance has no search", s == 403, s)
+
+lg = f"probe-{uuid.uuid4().hex[:8]}@example.invalid"
+codes = [call("POST", "/auth/login", body={"login": lg, "password": "wrong-password", "role": "EMPLOYEE"})[0] for _ in range(6)]
+rec("P2.6", "Five bad sign-ins are 401, the sixth is rate limited (429)", codes == [401] * 5 + [429], codes)
+req = urllib.request.Request(BASE + "/auth/login", method="POST", headers={"Content-Type": "application/json"}, data=json.dumps({"login": lg, "password": PW, "role": "EMPLOYEE"}).encode())
+try: urllib.request.urlopen(req); st, ra_h = 200, None
+except urllib.error.HTTPError as e: st, ra_h = e.code, e.headers.get("Retry-After")
+rec("P2.6", "A locked login stays locked even with the right password and says when to retry", st == 429 and ra_h and int(ra_h) > 0, (st, ra_h))
+s, au = call("GET", "/audit?outcome=DENIED&action=LOGIN&actor=" + lg.split("@")[0], T_)
+rec("P2.6", "Failed sign-ins are audited with outcome DENIED, including the rate-limit denial", s == 200 and au["total"] >= 6 and all(x["outcome"] == "DENIED" for x in au["items"]), (s, au.get("total")))
+rec("P2.6", "The audit row names the login that was tried", any(x["entityId"] == lg for x in au["items"]), [x["entityId"] for x in au["items"]][:1])
+s, ok = call("POST", "/auth/login", body={"login": USERS["EMPLOYEE"], "password": PW, "role": "EMPLOYEE"})
+rec("P2.6", "Other users are not affected by someone else's lockout", s == 200, s)
+rec("P2.6", "The session reports when it ends", s == 200 and "sessionExpiresAt" in ok, ok.get("sessionExpiresAt"))
+s1 = ok["sessionExpiresAt"]
+s, ex = call("POST", "/auth/extend", ok["accessToken"])
+rec("P2.6", "Stay signed in extends the session, within the absolute cap", s == 200 and ex["sessionExpiresAt"] >= s1, (s, s1, ex.get("sessionExpiresAt") if isinstance(ex, dict) else ex))
+s, au = call("GET", "/audit?action=SESSION_EXTEND", T_)
+rec("P2.6", "Extending a session is audited", s == 200 and au["total"] >= 1, (s, au.get("total")))
+s, _ = call("POST", "/auth/extend")
+rec("P2.6", "Extending requires a signed-in session", s == 401, s)
+
+s, all_ = call("GET", "/audit?size=100", T_)
+s, den = call("GET", "/audit?outcome=DENIED&size=100", T_)
+rec("P2.7", "Outcome filter returns only that outcome", s == 200 and den["items"] and all(x["outcome"] == "DENIED" for x in den["items"]), (s, den.get("total")))
+s, rl = call("GET", "/audit?role=TRAINING&size=100", T_)
+rec("P2.7", "Role filter returns only that role", s == 200 and rl["items"] and all(x["actorRole"] == "TRAINING" for x in rl["items"]), (s, rl.get("total")))
+s, ac = call("GET", "/audit?action=LOGIN&role=EMPLOYEE&outcome=OK", T_)
+rec("P2.7", "Filters combine (action + role + outcome)", s == 200 and ac["items"] and all(x["action"] == "LOGIN" and x["actorRole"] == "EMPLOYEE" and x["outcome"] == "OK" for x in ac["items"]), (s, ac.get("total")))
+today = datetime.date.today().isoformat()
+s, dr = call("GET", f"/audit?from={today}&to={today}", T_)
+s2, yr = call("GET", "/audit?from=2001-01-01&to=2001-12-31", T_)
+rec("P2.7", "Date range filter includes today and excludes 2001", s == 200 and dr["total"] > 0 and s2 == 200 and yr["total"] == 0, (dr.get("total"), yr.get("total")))
+s, bad = call("GET", "/audit?from=2026-12-31&to=2026-01-01", T_)
+rec("P2.7", "A reversed date range is rejected, not silently empty", s == 400 and bad.get("code") == "BAD_DATE_RANGE", (s, bad.get("code") if isinstance(bad, dict) else bad))
+s, bad = call("GET", "/audit?outcome=MAYBE", T_)
+rec("P2.7", "An unknown outcome is rejected", s == 400, s)
+s, ln = call("GET", "/audit?actor=" + urllib.parse.quote("%"), T_)
+rec("P2.7", "Wildcards typed in the actor filter are not interpreted", s == 200 and ln["total"] == 0, (s, ln.get("total")))
+s, fc = call("GET", "/audit/facets", T_)
+rec("P2.7", "Facets list actions and roles for the filter controls", s == 200 and "LOGIN" in fc["actions"] and "TRAINING" in fc["roles"], fc.get("roles") if isinstance(fc, dict) else fc)
+s, csvb = call("GET", "/audit/export?outcome=DENIED", T_, raw=True)
+lines = csvb.decode("utf-8-sig").strip().split("\r\n") if s == 200 else []
+s3, den2 = call("GET", "/audit?outcome=DENIED&size=100", T_)
+rec("P2.7", "CSV export matches the filtered view (rows and header)", s == 200 and lines[0].startswith("Id,At,ActorRole") and len(lines) - 1 >= den["total"] and all(",DENIED," in l for l in lines[1:]), (s, len(lines) - 1, den["total"]))
+s, a1 = call("GET", "/audit?sort=action&dir=asc&size=100", T_)
+acts = [x["action"] for x in a1["items"]]
+rec("P2.7", "Audit sorts on the server across all rows (action ascending)", s == 200 and acts == sorted(acts), acts[:3])
+s, a2 = call("GET", "/audit?size=10&page=1", T_)
+rec("P2.7", "Audit is paged in SQL with an exact total", s == 200 and len(a2["items"]) == 10 and a2["total"] >= 20, (len(a2["items"]), a2["total"]))
+s, bs = call("GET", "/audit?sort=password", T_)
+rec("P2.7", "Audit refuses sort fields outside the allow-list", s == 400, s)
+rec("P2.7", "CSV timestamps carry a timezone (ISO-8601 with Z)", len(lines) > 1 and lines[1].split(",")[1].endswith("Z"), lines[1][:60] if len(lines) > 1 else lines)
+s, tl = call("POST", "/auth/login", body={"login": "x" * 300, "password": "p", "role": "EMPLOYEE"})
+rec("P2.6", "Oversized login is rejected before it is stored or throttled", s == 400, s)
+for who, tk in (("Employee", E_), ("Manager", M_), ("Finance", F_)):
+    s, _ = call("GET", "/audit", tk); s2, _ = call("GET", "/audit/export", tk)
+    rec("P2.7", f"{who} cannot read or export the audit log", s == 403 and s2 == 403, (s, s2))
+s, au = call("GET", "/audit?action=EXPORT_CREATED&size=5", T_)
+rec("P2.7", "The audit export is itself audited", s == 200 and any(x["entityId"] == "audit-log" for x in au["items"]), au.get("total"))
 
 # ---- report
 os.makedirs("docs/acceptance/evidence", exist_ok=True)

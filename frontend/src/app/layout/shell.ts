@@ -10,6 +10,8 @@ import { Auth, Role, ROLE_PREFIX } from '../core/auth';
 import { ThemeService } from '../core/theme.service';
 import { Avatar, Badge, Button, Icon, IconName, Select, Tooltip } from '../ui';
 import { BrandMark } from './brand-mark';
+import { CommandPalette } from './command-palette';
+import { SessionWarning } from './session-warning';
 
 interface NavItem { path: string; label: string; icon: IconName }
 interface Notice { id: string; title: string; type: string; createdAt: string; readAt: string | null; resourceId: string }
@@ -31,9 +33,9 @@ const NAV: Record<Role, [string, string, IconName][]> = {
 
 @Component({
   selector: 'app-shell',
-  imports: [Tx, RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe],
+  imports: [Tx, RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe, CommandPalette, SessionWarning],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'navOpen.set(false); bellOpen.set(false)' },
+  host: { '(document:keydown.escape)': 'navOpen.set(false); bellOpen.set(false)', '(document:keydown)': 'onKey($event)' },
   template: `
     <a class="skip" href="#main">{{ 'Skip to content' | tx }}</a>
     <aside class="rail" [class.open]="navOpen()" id="app-nav" [attr.aria-label]="tx('Main')">
@@ -65,6 +67,7 @@ const NAV: Record<Role, [string, string, IconName][]> = {
           <button ui-button variant="ghost" [iconOnly]="true" (click)="theme.toggleDark()" [uiTooltip]="tx(theme.isDark() ? 'Light mode' : 'Dark mode')" [attr.aria-label]="tx(theme.isDark() ? 'Light mode' : 'Dark mode')">
             <ui-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
           </button>
+          <button ui-button variant="ghost" [iconOnly]="true" class="search-btn" aria-keyshortcuts="Control+K Meta+K" [attr.aria-label]="tx('Search')" aria-haspopup="dialog" [uiTooltip]="tx('Search') + ' (Ctrl+K)'" (click)="searchOpen.set(true)"><ui-icon name="search" /></button>
           @if (auth.role() !== 'FINANCE') {
             <button ui-button variant="ghost" [iconOnly]="true" class="bell" [attr.aria-label]="tx('Notifications')" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
               <ui-icon name="bell" />@if (unread() > 0) { <span class="bell-count">{{ unread() }}</span> }
@@ -86,6 +89,8 @@ const NAV: Record<Role, [string, string, IconName][]> = {
       <div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announce() }}</div>
       <main id="main" tabindex="-1"><router-outlet /></main>
     </div>
+    <app-command-palette [(open)]="searchOpen" [pages]="pages()" />
+    <app-session-warning />
   `,
   styles: `
     :host { display: grid; grid-template-columns: var(--rail-w) 1fr; min-height: 100dvh; }
@@ -134,6 +139,12 @@ export class Shell {
   private readonly api = inject(Api);
   protected readonly navOpen = signal(false);
   protected readonly bellOpen = signal(false);
+  protected readonly searchOpen = signal(false);
+  protected readonly pages = computed(() => this.nav().map((n) => ({ label: n.label, link: n.path })));
+  /** Ctrl/Cmd+K opens the global search from anywhere; the browser's own shortcut for it is suppressed. */
+  protected onKey(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); this.searchOpen.set(true); }
+  }
   protected readonly notices = signal<Notice[]>([]);
   protected readonly unread = computed(() => this.notices().filter((n) => !n.readAt).length);
   protected readonly nav = computed<NavItem[]>(() => {

@@ -67,6 +67,17 @@ export class Api {
   delete<T>(path: string): Observable<T> { return this.http.delete<T>(API + path); }
   upload<T>(path: string, form: FormData): Observable<T> { return this.http.post<T>(API + path, form); }
 
+  /** Every row of a paged list for an export (100 per request, capped), so a CSV matches the filtered view and not just the visible page. */
+  async fetchAll<T>(path: string, params?: Record<string, unknown>, cap = 5000): Promise<T[]> {
+    const out: T[] = [];
+    for (let page = 0; out.length < cap; page++) {
+      const r = await firstValueFrom(this.get<PageOf<T>>(path, { ...params, page, size: 100 }));
+      out.push(...r.items);
+      if (out.length >= r.total || r.items.length === 0) break;
+    }
+    return out;
+  }
+
   /** Authenticated download (bearer lives only in memory, so a plain link cannot be used). */
   async download(path: string, fallbackName: string, params?: Record<string, unknown>): Promise<void> {
     const res = await firstValueFrom(this.http.get(API + path, { params: this.params(params), responseType: 'blob', observe: 'response' }));

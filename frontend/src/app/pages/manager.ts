@@ -15,7 +15,7 @@ import { Button, Checkbox, Input, Panel } from '../ui';
   imports: [Tx, PageFrame, Panel, Grid, Bars, Kpi, KpiGrid, RouterLink, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Team dashboard" subtitle="Your direct reports. Items needing attention are the oldest or riskiest obligations." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Team dashboard" subtitle="Your direct reports. Items needing attention are the oldest or riskiest obligations." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (q.data(); as d) {
         <app-kpi-grid><app-kpi label="Team size" [value]="d['headcount']" />
           <app-kpi label="Non-compliant people" [value]="d['employeeStatusCounts']?.NON_COMPLIANT ?? 0" />
@@ -44,7 +44,7 @@ export class ManagerDashboard {
   imports: [Tx, PageFrame, Panel, Grid, Button, Checkbox, CoursePicker],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Recommend training" subtitle="Recommend courses to direct reports. They choose whether to accept." [loading]="team.loading()" [error]="team.error()">
+    <app-page title="Recommend training" subtitle="Recommend courses to direct reports. They choose whether to accept." [loading]="team.loading()" [error]="team.error()" [hasData]="team.data() !== null" [retryable]="true" (retry)="team.reload()">
       <ui-panel heading="1. Choose people">
         <div class="pick">
           @for (e of team.data()?.items ?? []; track e['id']) {

@@ -5,6 +5,7 @@ import { mapServerErrors, validateCourse } from '../core/validators';
 import { Api, PageOf } from '../core/api';
 import { Auth } from '../core/auth';
 import { Query } from '../core/query';
+import { UrlState } from '../core/url-state';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
 import { RequestDialog } from '../shared/request-dialog';
@@ -15,7 +16,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
   imports: [Tx, PageFrame, Grid, Panel, Input, Button, Modal, Textarea, Select, Checkbox, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Catalogue" [subtitle]="isTraining() ? 'Maintain courses; deactivated courses are kept for history.' : 'Enrol directly in free courses, or request any course for approval.'" [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Catalogue" [subtitle]="isTraining() ? 'Maintain courses; deactivated courses are kept for history.' : 'Enrol directly in free courses, or request any course for approval.'" [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (isTraining()) { <div actions><button ui-button variant="primary" (click)="edit(null)">{{ 'New course' | tx }}</button></div> }
       <div class="row filters">
         <ui-input label="Search" icon="search" type="search" [(value)]="search" />
@@ -23,8 +24,9 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
         <ui-checkbox label="Free only" [(value)]="freeOnly" />
       </div>
       <ui-panel [flush]="true">
-        <app-grid [cols]="cols" [rows]="rows()" caption="Courses" [actionsTpl]="act"
-          [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
+        <app-grid [cols]="cols" [rows]="rows()" caption="Courses" [actionsTpl]="act" [loading]="q.loading()" [exportRows]="exportAll"
+          [filtered]="u.filtered(['page', 'size', 'sort'])" (clearFilters)="u.clear(['size', 'sort'])" [(sort)]="sort"
+          [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
       </ui-panel>
     </app-page>
     <ng-template #act let-r>
@@ -63,7 +65,10 @@ export class Catalogue {
   private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly acts = inject(Act);
   protected readonly isEmployee = computed(() => this.auth.role() === 'EMPLOYEE');
   protected readonly isTraining = computed(() => this.auth.role() === 'TRAINING');
-  protected readonly search = signal(''); protected readonly provider = signal(''); protected readonly freeOnly = signal(false); protected readonly page = signal(0);
+  /** Search, filters, sort and page live in the URL (shareable; restored on reload and back/forward). */
+  protected readonly u = new UrlState({ q: '', provider: '', free: false, page: 0, size: 25, sort: '' }, { pageKey: 'page', textKeys: ['q'], keepPage: ['sort'] });
+  protected readonly search = this.u.v.q; protected readonly provider = this.u.v.provider; protected readonly freeOnly = this.u.v.free;
+  protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
   protected readonly providers = [{ value: '', label: 'All providers' }, { value: 'IFCAM', label: 'IFCAM' }, { value: 'LinkedIn', label: 'LinkedIn' }, { value: 'Pluralsight', label: 'Pluralsight' }, { value: 'Supplementary', label: 'Supplementary' }];
   protected readonly cols: GridCol[] = [
     { key: 'title', label: 'Title', sortable: true }, { key: 'provider', label: 'Provider' }, { key: 'category', label: 'Category' },
@@ -71,7 +76,9 @@ export class Catalogue {
   ];
   /** Suspended offers ("[Offre suspendue]") are shown with a badge and cannot be enrolled in or requested. */
   protected readonly rows = computed(() => (this.q.data()?.items ?? []).map((r) => ({ ...r, availability: r['suspended'] ? 'SUSPENDED' : r['active'] ? 'ACTIVE' : 'INACTIVE' })));
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/courses', { q: this.search(), provider: this.provider(), free: this.freeOnly() || undefined, page: this.page() }));
+  private params() { return { q: this.search(), provider: this.provider(), free: this.freeOnly() || undefined }; }
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/courses', { ...this.params(), page: this.page(), size: this.size() }));
+  protected readonly exportAll = async () => (await this.api.fetchAll<Row>('/courses', this.params())).map((r) => ({ ...r, availability: r['suspended'] ? 'SUSPENDED' : r['active'] ? 'ACTIVE' : 'INACTIVE' }));
   protected orderable(r: Row): boolean { return !!r['active'] && !r['suspended']; }
   protected readonly busy = signal(false);
   protected readonly sel = signal<Row | null>(null);
@@ -79,8 +86,6 @@ export class Catalogue {
   private editVersion = 1;
   protected readonly editOpen = signal(false); protected readonly editing = signal<string | null>(null); protected readonly fe = signal<Record<string, string>>({});
   protected readonly f = { title: signal(''), provider: signal('Supplementary'), providerContentId: signal(''), category: signal(''), durationHours: signal(''), costEur: signal('0'), url: signal(''), description: signal('') };
-
-  constructor() { effect(() => { this.search(); this.provider(); this.freeOnly(); untracked(() => this.page.set(0)); }); }
 
   protected enrol(r: Row): void { this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), 'Enrolled — it now appears in My training'); }
   protected request(r: Row): void { this.sel.set(r); this.reqOpen.set(true); }

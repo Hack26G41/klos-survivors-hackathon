@@ -81,7 +81,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
     .ui-btn--soft { background: var(--brand-soft); color: var(--brand-text); }
     .ui-btn--soft:hover:not(:disabled) { background: color-mix(in oklab, var(--brand) 18%, var(--paper)); }
 
-    .ui-btn--danger { background: var(--danger); color: #fff; }
+    .ui-btn--danger { background: var(--danger); color: var(--on-danger, #fff); }
     .ui-btn--danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 86%, #000); }
   `,
 })

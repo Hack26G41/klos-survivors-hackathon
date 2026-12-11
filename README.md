@@ -74,3 +74,7 @@ See [docs/CHANGELOG-qa-pass-1.md](docs/CHANGELOG-qa-pass-1.md) for the per-item 
 ## Phase 1 (bug fixes)
 
 See [docs/CHANGELOG-phase-1.md](docs/CHANGELOG-phase-1.md) and the manual QA script in [docs/qa/manual-test-script.md](docs/qa/manual-test-script.md). The app now has a language selector (EN, FR, PT); add strings with `tx('...')` and translate them in `frontend/src/i18n/msg.*.json`.
+
+## Phase 2 (improvements)
+
+See [docs/CHANGELOG-phase-2.md](docs/CHANGELOG-phase-2.md) for the per-item changes and the product-owner decisions. New: shareable list views (state in the URL), table tools (sort, columns, CSV, rows per page), Ctrl/Cmd+K search, a session expiry warning, sign-in rate limiting and audit filters with export. Sign-in rate limiting is in memory, keyed by login and client address (the last `X-Forwarded-For` entry when the peer is a private-network proxy).

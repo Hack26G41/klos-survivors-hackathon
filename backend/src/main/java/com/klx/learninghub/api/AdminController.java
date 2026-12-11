@@ -132,18 +132,75 @@ public class AdminController {
     }
 
     // ------------------------------------------------------------------ audit
-    @GetMapping("/audit")
-    public Page<Map<String, Object>> audit(Caller c, @RequestParam(required = false) String action, @RequestParam(required = false) String actor, @RequestParam(required = false) String entityType,
-                                           @RequestParam(required = false) String entityId, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
-                                           @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        c.require("TRAINING");
-        var rows = jdbc.queryForList("""
+    private static final Map<String, String> AUDIT_SORTS = Map.of("at", "a.at", "actorRole", "a.actor_role", "action", "a.action", "entityType", "a.entity_type", "entityId", "a.entity_id", "outcome", "a.outcome");
+
+    private record AuditQuery(String where, List<Object> args) {}
+
+    /** Filters shared by the list, the count and the export, so a filtered view and its export always agree. All values are bound parameters. */
+    private AuditQuery auditFilter(String action, String actor, String role, String outcome, String entityType, String entityId, LocalDate from, LocalDate to) {
+        if (from != null && to != null && to.isBefore(from)) throw ApiException.bad("BAD_DATE_RANGE", "to must not be before from");
+        if (outcome != null && !List.of("OK", "DENIED", "FAILED").contains(outcome)) throw ApiException.bad("BAD_OUTCOME", "outcome must be OK, DENIED or FAILED");
+        String like = actor == null || actor.isBlank() ? null : "%" + actor.trim().toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";   // typed wildcards match literally
+        String where = """
+            (?::text is null or a.action = ?) and (?::text is null or a.actor_role = ?) and (?::text is null or a.outcome = ?)
+              and (?::text is null or a.entity_type = ?) and (?::text is null or a.entity_id = ?)
+              and (?::text is null or lower(coalesce(e.full_name, '')) like ? escape '\\' or (a.actor_employee_id is null and a.action = 'LOGIN' and lower(a.entity_id) like ? escape '\\'))
+              and (?::date is null or a.at >= ?::date) and (?::date is null or a.at < ?::date + 1)""";
+        return new AuditQuery(where, Arrays.asList(
+            action, action, role, role, outcome, outcome, entityType, entityType, entityId, entityId, like, like, like, from, from, to, to));
+    }
+
+    private List<Map<String, Object>> auditRows(AuditQuery q, String sort, String dir, int limit, int offset) {
+        String col = sort == null || sort.isBlank() ? null : AUDIT_SORTS.get(sort);
+        if (sort != null && !sort.isBlank() && col == null) throw ApiException.bad("BAD_SORT", "Unsupported sort field " + sort);
+        if (dir != null && !dir.equals("asc") && !dir.equals("desc")) throw ApiException.bad("BAD_SORT", "dir must be asc or desc");
+        String order = (col == null ? "a.id desc" : col + ("desc".equals(dir) ? " desc" : " asc") + ", a.id desc");   // column names come from the allow-list only
+        List<Object> args = new ArrayList<>(q.args()); args.add(limit); args.add(offset);
+        return new ArrayList<>(jdbc.queryForList("""
             select a.id, a.at, a.actor_role as "actorRole", e.full_name as "actorName", a.action, a.entity_type as "entityType", a.entity_id as "entityId", a.outcome,
                    a.before_json::text as before, a.after_json::text as after, a.source_ref as "sourceRef", a.correlation_id as "correlationId"
             from audit_event a left join employee e on e.id = a.actor_employee_id
-            where (?::text is null or a.action = ?) and (?::text is null or a.actor_employee_id::text = ?) and (?::text is null or a.entity_type = ?) and (?::text is null or a.entity_id = ?)
-              and (?::date is null or a.at >= ?::date) and (?::date is null or a.at < ?::date + 1)
-            order by a.id desc""", action, action, actor, actor, entityType, entityType, entityId, entityId, from, from, to, to);
-        return Page.of(new ArrayList<>(rows.stream().map(r -> (Map<String, Object>) r).toList()), page, size);
+            where """ + q.where() + " order by " + order + " limit ? offset ?", args.toArray()).stream().map(r -> (Map<String, Object>) r).toList());
+    }
+
+    @GetMapping("/audit")
+    public Page<Map<String, Object>> audit(Caller c, @RequestParam(required = false) String action, @RequestParam(required = false) String actor, @RequestParam(required = false) String role,
+                                           @RequestParam(required = false) String outcome, @RequestParam(required = false) String entityType,
+                                           @RequestParam(required = false) String entityId, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
+                                           @RequestParam(required = false) String sort, @RequestParam(required = false) String dir,
+                                           @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        c.require("TRAINING");
+        int sz = Page.size(size), pg = Page.page(page);
+        var q = auditFilter(action, actor, role, outcome, entityType, entityId, from, to);
+        Integer total = jdbc.queryForObject("select count(*) from audit_event a left join employee e on e.id = a.actor_employee_id where " + q.where(), Integer.class, q.args().toArray());
+        return new Page<>(auditRows(q, sort, dir, sz, pg * sz), pg, sz, total == null ? 0 : total);       // paged in SQL: no unbounded load
+    }
+
+    /** Distinct values for the filter controls. */
+    @GetMapping("/audit/facets")
+    public Map<String, Object> auditFacets(Caller c) {
+        c.require("TRAINING");
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("actions", jdbc.queryForList("select distinct action from audit_event order by action", String.class));
+        m.put("roles", jdbc.queryForList("select distinct actor_role from audit_event order by actor_role", String.class));
+        m.put("outcomes", List.of("OK", "DENIED", "FAILED"));
+        return m;
+    }
+
+    /** CSV of exactly the filtered view (up to 50,000 rows). The export itself is audited. */
+    @GetMapping("/audit/export")
+    public org.springframework.http.ResponseEntity<byte[]> auditExport(Caller c, @RequestParam(required = false) String action, @RequestParam(required = false) String actor, @RequestParam(required = false) String role,
+                                           @RequestParam(required = false) String outcome, @RequestParam(required = false) String entityType,
+                                           @RequestParam(required = false) String entityId, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+        c.require("TRAINING");
+        var rows = auditRows(auditFilter(action, actor, role, outcome, entityType, entityId, from, to), null, null, 50_000, 0);
+        StringBuilder sb = new StringBuilder("\uFEFF").append("Id,At,ActorRole,ActorName,Action,EntityType,EntityId,Outcome,CorrelationId\r\n");
+        for (var r : rows) {
+            sb.append(String.join(",", java.util.stream.Stream.of("id", "at", "actorRole", "actorName", "action", "entityType", "entityId", "outcome", "correlationId")
+                    .map(k -> AnalyticsController.cell("at".equals(k) && r.get(k) instanceof java.sql.Timestamp ts ? ts.toInstant().toString() : r.get(k))).toList())).append("\r\n");
+        }
+        audit.record(c, "EXPORT_CREATED", "report", "audit-log", "OK", null, Map.of("rows", rows.size(), "action", String.valueOf(action), "role", String.valueOf(role), "outcome", String.valueOf(outcome)), null);
+        return org.springframework.http.ResponseEntity.ok().contentType(new org.springframework.http.MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit-log.csv\"").body(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 }

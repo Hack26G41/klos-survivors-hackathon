@@ -29,12 +29,12 @@ import { Icon, IconName } from './icon';
   imports: [Icon, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dlg [attr.aria-labelledby]="id" (close)="open.set(false)" (click)="onBackdrop($event)"
+    <dialog #dlg [attr.aria-labelledby]="id" [attr.aria-describedby]="description() ? id + '-d' : null" (close)="onClosed()" (click)="onBackdrop($event)"
       [style.--w]="width()">
       <header>
         <div>
           <h2 [id]="id">{{ tx(heading()) }}</h2>
-          @if (description()) { <p>{{ tx(description()) }}</p> }
+          @if (description()) { <p [id]="id + '-d'">{{ tx(description()) }}</p> }
         </div>
         <button ui-button variant="ghost" size="sm" [iconOnly]="true" [attr.aria-label]="t('ui.closeDialog')" (click)="open.set(false)">
           <ui-icon name="close" />
@@ -69,11 +69,18 @@ export class Modal {
   readonly description = input('');
   readonly width = input('520px');
   private readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
+  /** Where focus was when the dialog opened; restored on close (Esc, backdrop, buttons, or a programmatic close). */
+  private opener: HTMLElement | null = null;
+  protected onClosed(): void {
+    this.open.set(false);
+    const o = this.opener; this.opener = null;
+    if (o && document.contains(o)) queueMicrotask(() => o.focus());
+  }
 
   constructor() {
     effect(() => {
       const d = this.dlg().nativeElement;
-      if (this.open() && !d.open) d.showModal();
+      if (this.open() && !d.open) { this.opener = document.activeElement as HTMLElement | null; d.showModal(); }
       if (!this.open() && d.open) d.close();
     });
   }
@@ -118,7 +125,7 @@ export class ToastService {
   imports: [Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol #host class="host" popover="manual" aria-live="polite" [attr.aria-label]="tr('ui.notifications')">
+    <ol #host class="host" popover="manual" aria-live="polite" aria-atomic="false" aria-relevant="additions" [attr.aria-label]="tr('ui.notifications')">
       @for (t of svc.toasts(); track t.id) {
         <li class="toast" [attr.data-tone]="t.tone">
           <ui-icon class="ic" [name]="icon(t.tone)" [size]="18" />
@@ -197,7 +204,7 @@ export interface TableColumn<T = Record<string, unknown>> {
           <tr>
             @for (c of columns(); track c.key) {
               <th scope="col" [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'" [style.width]="c.width"
-                [attr.aria-sort]="sortKey() === c.key ? (sortDir() === 1 ? 'ascending' : 'descending') : null">
+                [attr.aria-sort]="sortKey() === c.key ? (sortDir() === 1 ? 'ascending' : 'descending') : (c.sortable ? 'none' : null)">
                 @if (c.sortable) {
                   <button type="button" class="sort" (click)="sortBy(c.key)">
                     {{ tx(c.label) }}
@@ -210,7 +217,7 @@ export interface TableColumn<T = Record<string, unknown>> {
           </tr>
         </thead>
         <tbody>
-          @for (r of sorted(); track $index) {
+          @for (r of rows(); track $index) {
             <tr [class.clickable]="clickable()">
               @for (c of columns(); track c.key) {
                 <td [class.end]="c.align === 'end'" [class.sticky]="c.key === '_actions'" [attr.data-label]="c.key === '_actions' ? null : tx(c.label)">
@@ -221,7 +228,13 @@ export interface TableColumn<T = Record<string, unknown>> {
               }
             </tr>
           } @empty {
-            <tr><td class="empty" [attr.colspan]="columns().length">{{ tx(emptyText()) || t('ui.noRows') }}</td></tr>
+            @if (loading()) {
+              @for (i of skeletonRows; track i) {
+                <tr class="skel" aria-hidden="true">@for (c of columns(); track c.key) { <td [attr.data-label]="c.key === '_actions' ? null : tx(c.label)"><span class="bar"></span></td> }</tr>
+              }
+            } @else {
+              <tr><td class="empty" [attr.colspan]="columns().length"><ng-content select="[empty]" />@if (!hasEmptySlot()) { {{ tx(emptyText()) || t('ui.noRows') }} }</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -229,7 +242,13 @@ export interface TableColumn<T = Record<string, unknown>> {
   `,
   styles: `
     :host { display: block; min-width: 0; }
-    .wrap { overflow-x: auto; }
+    .wrap { overflow: auto; max-height: min(72vh, 720px); }
+    /* The header stays visible while the rows scroll inside the table frame. */
+    thead th { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+    thead th.sticky { z-index: 3; }
+    .skel .bar { display: block; height: 12px; width: 70%; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+    .skel td:first-child .bar { width: 45%; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
     table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
     th { text-align: left; font-weight: 600; font-size: 13px; color: var(--ink-3); padding: 10px 16px;
       border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -249,7 +268,8 @@ export interface TableColumn<T = Record<string, unknown>> {
       td { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border: 0; text-align: right; }
       td[data-label]::before { content: attr(data-label); color: var(--ink-3); font-size: 12.5px; font-weight: 600; text-align: left; flex: none; }
       td.sticky { position: static; box-shadow: none; justify-content: flex-end; background: transparent; }
-      .wrap { overflow-x: visible; }
+      .wrap { overflow: visible; max-height: none; }
+      thead th { position: static; }
     }
     .end { text-align: right; font-variant-numeric: tabular-nums; }
     .sort { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0;
@@ -263,30 +283,23 @@ export interface TableColumn<T = Record<string, unknown>> {
 export class Table<T extends Record<string, unknown>> {
   protected readonly tx = inject(I18n).tx;
   readonly columns = input<TableColumn<T>[]>([]);
+  /** Rows exactly as they should appear: the parent owns sorting (client or server) and this table only renders and reports clicks. */
   readonly rows = input<T[]>([]);
   protected readonly t = inject(I18n).t;
   readonly caption = input('');
   readonly emptyText = input('');
+  readonly loading = input(false);
   readonly clickable = input(false);
+  readonly hasEmptySlot = input(false);
   readonly cellTpl = input<TemplateRef<{ $implicit: T; key: string; value: unknown }> | null>(null);
-  protected readonly sortKey = signal<string | null>(null);
-  protected readonly sortDir = signal<1 | -1>(1);
-  protected readonly sorted = computed(() => {
-    const k = this.sortKey();
-    const rows = [...this.rows()];
-    if (!k) return rows;
-    const dir = this.sortDir();
-    return rows.sort((a, b) => {
-      const x = a[k] as never;
-      const y = b[k] as never;
-      return (x > y ? 1 : x < y ? -1 : 0) * dir;
-    });
-  });
+  /** "key:asc" | "key:desc" | "" */
+  readonly sort = model('');
+  protected readonly skeletonRows = [0, 1, 2, 3, 4];
+  protected readonly sortKey = computed(() => this.sort().split(':')[0] || null);
+  protected readonly sortDir = computed<1 | -1>(() => (this.sort().endsWith(':desc') ? -1 : 1));
   protected sortBy(k: string): void {
-    if (this.sortKey() === k) this.sortDir.update((d) => (d === 1 ? -1 : 1));
-    else {
-      this.sortKey.set(k);
-      this.sortDir.set(1);
-    }
+    if (this.sortKey() !== k) this.sort.set(`${k}:asc`);
+    else if (this.sortDir() === 1) this.sort.set(`${k}:desc`);
+    else this.sort.set('');
   }
 }

@@ -10,7 +10,7 @@ import { Panel } from '../ui';
   imports: [PageFrame, Panel, Grid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Finance history" subtitle="Paid requests you have decided." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Finance history" subtitle="Paid requests you have decided." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Finance decisions" emptyText="No decisions yet." [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
   `,

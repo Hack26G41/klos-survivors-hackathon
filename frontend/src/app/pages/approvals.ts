@@ -6,6 +6,7 @@ import { Act, idemKey } from '../core/act';
 import { Api, PageOf } from '../core/api';
 import { Auth } from '../core/auth';
 import { Query } from '../core/query';
+import { UrlState } from '../core/url-state';
 import { label, tone } from '../core/status';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
@@ -23,16 +24,16 @@ const REQ_COLS: GridCol[] = [
   imports: [Tx, PageFrame, Grid, Tabs, Button, Modal, Textarea, Panel, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Approvals" [subtitle]="subtitle()" [loading]="queue.loading()" [error]="queue.error()">
+    <app-page title="Approvals" [subtitle]="subtitle()" [loading]="queue.loading()" [error]="queue.error()" [hasData]="queue.data() !== null" [retryable]="true" (retry)="queue.reload()">
       <ui-tabs [tabs]="tabs" [(active)]="tab" label="Approval views" />
       @if (tab() === 'queue') {
         <ui-panel [flush]="true">
-          <app-grid [cols]="cols" [rows]="queueRows()" caption="Requests awaiting my decision" emptyText="No requests are waiting for you." [actionsTpl]="act"
-            [page]="queue.data()?.page ?? 0" [size]="25" [total]="queue.data()?.total ?? 0" (pageChange)="page.set($event)" />
+          <app-grid [cols]="cols" [rows]="queueRows()" caption="Requests awaiting my decision" emptyText="No requests are waiting for you." [actionsTpl]="act" [loading]="queue.loading()" [(sort)]="sort"
+            [exportRows]="exportQueue" [page]="queue.data()?.page ?? 0" [size]="size()" [total]="queue.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
         </ui-panel>
       } @else {
         <ui-panel [flush]="true">
-          <app-grid [cols]="histCols" [rows]="hist.data()?.items ?? []" caption="My decisions" emptyText="No decisions yet." />
+          <app-grid [cols]="histCols" [rows]="hist.data()?.items ?? []" caption="My decisions" emptyText="No decisions yet." [loading]="hist.loading()" />
         </ui-panel>
       }
     </app-page>
@@ -63,14 +64,15 @@ export class Approvals {
   ];
   protected readonly tabs = [{ id: 'queue', label: 'Awaiting me' }, { id: 'history', label: 'History' }];
   readonly initialTab = input('queue', { alias: 'tab0' });
-  protected readonly tab = signal('queue');
-  protected readonly page = signal(0);
+  protected readonly u = new UrlState({ tab: 'queue', page: 0, size: 25, sort: '' }, { pageKey: 'page', keepPage: ['sort'] });
+  protected readonly tab = this.u.v.tab; protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
   protected readonly dlg = signal(false);
   protected readonly busy = signal(false);
   protected readonly target = signal<Row | null>(null);
   protected readonly decision = signal<'APPROVED' | 'REJECTED'>('APPROVED');
   protected readonly comment = signal('');
-  protected readonly queue = new Query(() => this.api.get<PageOf<Row>>('/training-requests', { actionable: true, state: 'PENDING', page: this.page() }));
+  protected readonly queue = new Query(() => this.api.get<PageOf<Row>>('/training-requests', { actionable: true, state: 'PENDING', page: this.page(), size: this.size() }));
+  protected readonly exportQueue = () => this.api.fetchAll<Row>('/training-requests', { actionable: true, state: 'PENDING' });
   protected readonly hist = new Query(() => this.api.get<PageOf<Row>>('/approvals', { size: 100 }));
   protected readonly queueRows = computed(() => this.queue.data()?.items ?? []);
   protected readonly subtitle = computed(() => ({
@@ -94,7 +96,7 @@ export class Approvals {
   imports: [Tx, PageFrame, Panel, Badge, DatePipe, DecimalPipe, RouterLink, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page [title]="'Request ' + id()" subtitle="Cost, justification and prior decisions." [loading]="q.loading()" [error]="q.error()">
+    <app-page [title]="'Request ' + id()" subtitle="Cost, justification and prior decisions." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><a ui-button routerLink="/finance/approvals">{{ 'Back to queue' | tx }}</a></div>
       @if (q.data(); as r) {
         <ui-panel heading="Summary">

@@ -179,7 +179,7 @@ public class AnalyticsController {
     static String cell(Object v) {
         if (v == null) return "";
         String s = v.toString();
-        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) s = "'" + s;     // neutralize spreadsheet formulas
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0 && !s.matches("[-+]?\\d+(\\.\\d+)?")) s = "'" + s;     // neutralize spreadsheet formulas
         if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) s = "\"" + s.replace("\"", "\"\"") + "\"";
         return s;
     }

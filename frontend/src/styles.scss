@@ -14,7 +14,7 @@
 
   --ink: #0a1f44;
   --ink-2: #3b5078;
-  --ink-3: #5f7299;
+  --ink-3: #4d6089;
   --paper: #ffffff;
   --surface: #f4f7fd;
   --surface-2: #eaf0fb;
@@ -28,12 +28,13 @@
   --brand-text: var(--brand);
   --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper));
 
-  --success: #0e9f6e;
+  --success: #0a7a55;
   --success-soft: color-mix(in oklab, var(--success) 12%, var(--paper));
-  --warning: #b07803;
+  --warning: #8a5d00;
   --warning-soft: color-mix(in oklab, #e0a10b 16%, var(--paper));
-  --danger: #d93a4a;
+  --danger: #c42b3b;
   --danger-soft: color-mix(in oklab, var(--danger) 11%, var(--paper));
+  --on-danger: #ffffff;
 
   --font-display: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
   --font-ui: 'Hanken Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
@@ -79,6 +80,7 @@
   --warning-soft: color-mix(in oklab, #e0a10b 20%, var(--paper));
   --danger: #ff7180;
   --danger-soft: color-mix(in oklab, #d93a4a 22%, var(--paper));
+  --on-danger: #07142b;
 
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 60px -16px rgb(0 0 0 / 0.65);
   --focus-ring: 0 0 0 3px color-mix(in oklab, var(--brand-text) 45%, transparent);

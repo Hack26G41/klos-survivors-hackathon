@@ -5,6 +5,7 @@ import { Act } from '../core/act';
 import { Api, PageOf } from '../core/api';
 import { Auth } from '../core/auth';
 import { Query } from '../core/query';
+import { UrlState } from '../core/url-state';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
 import { Button, Input, Panel, Segmented, Select } from '../ui';
@@ -17,8 +18,7 @@ import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
   imports: [Tx, PageFrame, Grid, Panel, Segmented, Select, Button, Bars],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Compliance" subtitle="Obligations are computed at request time from PIFOR, assignments and activity." [loading]="q.loading()" [error]="q.error()">
-      <div actions><button ui-button (click)="download()">{{ 'Export CSV' | tx }}</button></div>
+    <app-page title="Compliance" subtitle="Obligations are computed at request time from PIFOR, assignments and activity." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (q.data(); as d) {
         <ui-panel heading="Obligation status" [subheading]="'Reference date ' + d['referenceDate'] + ' · configuration revision ' + d['configRevision']">
           <app-bars label="Obligations by status" [items]="bars()" />
@@ -29,8 +29,9 @@ import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
         <ui-select label="" [options]="kinds" [(value)]="kind" aria-label="Kind" />
       </div>
       <ui-panel [flush]="true">
-        <app-grid [cols]="cols" [rows]="rows()" caption="Obligations" [actionsTpl]="remind() ? act : null"
-          [page]="page()" [size]="25" [total]="q.data()?.['total'] ?? 0" (pageChange)="page.set($event)" />
+        <app-grid [cols]="cols" [rows]="rows()" caption="Obligations" [actionsTpl]="remind() ? act : null" [loading]="q.loading()" [exportRows]="exportAll" [(sort)]="sort"
+          [filtered]="u.filtered(['page', 'size', 'sort'])" (clearFilters)="u.clear(['size', 'sort'])" emptyText="No obligations match."
+          [page]="page()" [size]="size()" [total]="q.data()?.['total'] ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
       </ui-panel>
     </app-page>
     <ng-template #act let-r><button ui-button size="sm" variant="soft" (click)="send(r)">{{ 'Send reminder' | tx }}</button></ng-template>
@@ -38,7 +39,8 @@ import { Bars, Kpi, KpiGrid, STATUS_COLOR } from '../shared/ui-bits';
 })
 export class Compliance {
   private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly acts = inject(Act);
-  protected readonly status = signal(''); protected readonly kind = signal(''); protected readonly page = signal(0);
+  protected readonly u = new UrlState({ status: '', kind: '', page: 0, size: 25, sort: '' }, { pageKey: 'page', keepPage: ['sort'] });
+  protected readonly status = this.u.v.status; protected readonly kind = this.u.v.kind; protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
   protected readonly statuses = [{ value: '', label: 'All' }, { value: 'NON_COMPLIANT', label: 'Non-compliant' }, { value: 'AT_RISK', label: 'At risk' }, { value: 'COMPLIANT', label: 'Compliant' }];
   protected readonly kinds = [{ value: '', label: 'All kinds' }, { value: 'TRAINING', label: 'Training' }, { value: 'CERTIFICATION', label: 'Certification' }];
   protected readonly cols: GridCol[] = [
@@ -46,16 +48,15 @@ export class Compliance {
     { key: 'deadline', label: 'Deadline', kind: 'date', sortable: true }, { key: 'trainingStatus', label: 'Training', kind: 'badge' },
     { key: 'compliance', label: 'Compliance', kind: 'badge' },
   ];
-  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/compliance', { status: this.status(), kind: this.kind(), page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/compliance', { status: this.status(), kind: this.kind(), page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/compliance', { status: this.status(), kind: this.kind() });
   protected readonly rows = computed<Row[]>(() => this.q.data()?.['items'] ?? []);
   protected readonly remind = computed(() => this.auth.role() !== 'EMPLOYEE');
   protected readonly bars = computed(() => Object.entries((this.q.data()?.['obligationStatusCounts'] ?? {}) as Record<string, number>)
     .map(([k, v]) => ({ label: k.replace('_', ' ').toLowerCase(), value: v, color: STATUS_COLOR[k] })));
-  constructor() { effect(() => { this.status(); this.kind(); untracked(() => this.page.set(0)); }); }
   protected send(r: Row): void {
     this.acts.run(this.api.post('/notifications/reminders', { employeeId: r['employeeId'], obligationKey: r['key'] }), 'Reminder sent');
   }
-  protected download(): void { void this.api.download('/reports/compliance', 'compliance.csv', { status: this.status() }); }
 }
 
 /* ------------------------------------------------------------- Analytics */
@@ -64,7 +65,7 @@ export class Compliance {
   imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Button, DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page [title]="title()" subtitle="Rates count 'at risk' as compliant, as defined in the spec, and show the split. Unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()">
+    <app-page [title]="title()" subtitle="Rates count 'at risk' as compliant, as defined in the spec, and show the split. Unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><button ui-button (click)="download()">{{ 'Export learning CSV' | tx }}</button></div>
       <div class="row">
         <ui-input label="From" type="date" [(value)]="from" [error]="rangeError()['from'] ?? ''" />

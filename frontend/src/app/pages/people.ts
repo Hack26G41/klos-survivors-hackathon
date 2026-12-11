@@ -9,6 +9,7 @@ import { Act, idemKey } from '../core/act';
 import { Api, PageOf } from '../core/api';
 import { Auth } from '../core/auth';
 import { Query } from '../core/query';
+import { UrlState } from '../core/url-state';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
 import { Badge, Button, Checkbox, Input, Modal, Panel, Select, Segmented, Tabs } from '../ui';
@@ -20,14 +21,16 @@ import { tone, label } from '../core/status';
   imports: [Tx, PageFrame, Grid, Panel, Input, Button, RouterLink, Segmented, Checkbox],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page [title]="auth.role() === 'MANAGER' ? 'My team' : 'Employees'" subtitle="Compliance status per person. Open a person for their history and obligations." [loading]="q.loading()" [error]="q.error()">
+    <app-page [title]="auth.role() === 'MANAGER' ? 'My team' : 'Employees'" subtitle="Compliance status per person. Open a person for their history and obligations." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div class="row filters">
         <ui-input label="Search name or email" icon="search" type="search" [(value)]="search" />
         <ui-segmented label="Status" [options]="statuses" [(value)]="status" />
         <ui-checkbox label="Show inactive" [(value)]="showInactive" />
       </div>
       <ui-panel [flush]="true">
-        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Employees" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
+        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Employees" [actionsTpl]="act" [loading]="q.loading()" [serverSort]="true" [(sort)]="sort" [exportRows]="exportAll"
+          [filtered]="u.filtered(['page', 'size', 'sort', 'inactive'])" (clearFilters)="u.clear(['size', 'sort'])"
+          [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
       </ui-panel>
     </app-page>
     <ng-template #act let-r><a ui-button size="sm" [routerLink]="base() + '/' + r['id']">{{ 'Open' | tx }}</a></ng-template>
@@ -36,16 +39,19 @@ import { tone, label } from '../core/status';
 })
 export class Employees {
   protected readonly auth = inject(Auth); private readonly api = inject(Api);
-  protected readonly search = signal(''); protected readonly status = signal(''); protected readonly page = signal(0);
+  protected readonly u = new UrlState({ q: '', status: '', inactive: false, page: 0, size: 25, sort: '' }, { pageKey: 'page', textKeys: ['q'] });
+  protected readonly search = this.u.v.q; protected readonly status = this.u.v.status; protected readonly showInactive = this.u.v.inactive;
+  protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
   protected readonly statuses = [{ value: '', label: 'All' }, { value: 'NON_COMPLIANT', label: 'Non-compliant' }, { value: 'AT_RISK', label: 'At risk' }, { value: 'COMPLIANT', label: 'Compliant' }];
   protected readonly cols: GridCol[] = [
-    { key: 'name', label: 'Name', sortable: true }, { key: 'jobTitle', label: 'Job title' }, { key: 'businessUnit', label: 'BU' }, { key: 'team', label: 'Team' },
-    { key: 'managerName', label: 'Manager' }, { key: 'active', label: 'Active', kind: 'bool' }, { key: 'complianceStatus', label: 'Compliance', kind: 'badge' },
+    { key: 'name', label: 'Name' }, { key: 'jobTitle', label: 'Job title', sortable: false }, { key: 'businessUnit', label: 'BU' }, { key: 'team', label: 'Team', sortable: false },
+    { key: 'managerName', label: 'Manager', sortable: false }, { key: 'active', label: 'Active', kind: 'bool', sortable: false }, { key: 'complianceStatus', label: 'Compliance', kind: 'badge' },
   ];
   protected readonly base = computed(() => (this.auth.role() === 'MANAGER' ? '/manager/reports' : '/training/employees'));
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees', { q: this.search(), status: this.status(), activeOnly: !this.showInactive(), page: this.page() }));
-  protected readonly showInactive = signal(false);
-  constructor() { effect(() => { this.search(); this.status(); this.showInactive(); untracked(() => this.page.set(0)); }); }
+  /** Only fields the server can order by are sortable here, so a sort covers every page, not just the visible one. */
+  private params() { const [k, d] = this.sort().split(':'); return { q: this.search(), status: this.status(), activeOnly: !this.showInactive(), sort: k || undefined, dir: k ? d : undefined }; }
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees', { ...this.params(), page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/employees', this.params());
 }
 
 @Component({
@@ -53,7 +59,7 @@ export class Employees {
   imports: [Tx, PageFrame, Panel, Grid, Badge, Tabs, RouterLink, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page [title]="$any(emp.data()?.['name']) ?? 'Employee'" subtitle="Profile, learning history and obligations." [loading]="emp.loading()" [error]="emp.error()">
+    <app-page [title]="$any(emp.data()?.['name']) ?? 'Employee'" subtitle="Profile, learning history and obligations." [loading]="emp.loading()" [error]="emp.error()" [hasData]="emp.data() !== null" [retryable]="true" (retry)="emp.reload()">
       <div actions><a ui-button [routerLink]="back()">{{ 'Back' | tx }}</a></div>
       @if (emp.data(); as e) {
         <ui-panel heading="Profile">
@@ -100,9 +106,12 @@ export class EmployeeDetail {
   imports: [Tx, PageFrame, Grid, Panel, Button, Modal, Input, Segmented, CoursePicker, TargetPicker],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Assignments" subtitle="Mandatory assignments need a target date; identical open assignments are never duplicated." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Assignments" subtitle="Mandatory assignments need a target date; identical open assignments are never duplicated." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><button ui-button variant="primary" (click)="openForm()">{{ 'New assignment' | tx }}</button></div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Assignments" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+      <div class="row"><ui-segmented label="Type" [options]="typeFilter" [(value)]="typeF" /></div>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Assignments" [loading]="q.loading()" [exportRows]="exportAll" [(sort)]="sort"
+        [filtered]="u.filtered(['page', 'size', 'sort'])" (clearFilters)="u.clear(['size', 'sort'])" emptyText="No assignments yet." emptyActionLabel="New assignment" (emptyAction)="openForm()"
+        [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
     </app-page>
     <ui-modal [(open)]="open" heading="New assignment" width="600px">
       <form class="stack" novalidate (submit)="$event.preventDefault(); submit()" aria-label="New assignment">
@@ -129,7 +138,10 @@ export class Assignments {
   protected readonly allKinds: TargetSelection['kind'][] = ['EMPLOYEE', 'BU', 'DEPARTMENT', 'ROLE'];
   protected readonly peopleOnly: TargetSelection['kind'][] = ['EMPLOYEE'];
   protected readonly today = todayIso();
-  protected readonly page = signal(0); protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
+  protected readonly u = new UrlState({ type: '', page: 0, size: 25, sort: '' }, { pageKey: 'page', keepPage: ['sort'] });
+  protected readonly typeF = this.u.v.type; protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
+  protected readonly typeFilter = [{ value: '', label: 'All' }, { value: 'MANDATORY', label: 'Mandatory' }, { value: 'RECOMMENDED', label: 'Recommended' }];
+  protected readonly open = signal(false); protected readonly busy = signal(false); protected readonly fe = signal<Record<string, string>>({});
   protected readonly course = signal<PickedCourse | null>(null); protected readonly type = signal('MANDATORY'); protected readonly targetDate = signal('');
   protected readonly selection = signal<TargetSelection>({ kind: 'EMPLOYEE', items: [] });
   protected readonly attempted = signal(false);
@@ -139,7 +151,8 @@ export class Assignments {
     { key: 'employeeName', label: 'Employee', sortable: true }, { key: 'courseTitle', label: 'Course' }, { key: 'type', label: 'Type', kind: 'badge' },
     { key: 'assignedDate', label: 'Assigned', kind: 'date' }, { key: 'targetDate', label: 'Target', kind: 'date' }, { key: 'state', label: 'State', kind: 'badge' },
   ];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/assignments', { page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/assignments', { type: this.typeF(), page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/assignments', { type: this.typeF() });
   protected readonly clientErrors = computed(() => validateAssignment({ courseId: this.course()?.id ?? '', type: this.type(), targetDate: this.targetDate(), today: this.today, targetCount: this.selection().items.length }));
   /** Client errors show after the first submit attempt; server errors are merged on top. */
   protected readonly shown = computed(() => ({ ...(this.attempted() ? this.clientErrors() : {}), ...this.fe() }));

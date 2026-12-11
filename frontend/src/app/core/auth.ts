@@ -6,7 +6,7 @@ import { Observable, catchError, defer, finalize, firstValueFrom, from, map, of,
 export type Role = 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE';
 
 export interface SessionUser { employeeId: string; name: string; email: string; businessUnit: string }
-interface SessionResponse { accessToken: string; expiresIn: number; role: Role; roles: Role[]; user: SessionUser }
+interface SessionResponse { accessToken: string; expiresIn: number; sessionExpiresAt?: string; role: Role; roles: Role[]; user: SessionUser }
 
 export const ROLE_HOME: Record<Role, string> = {
   EMPLOYEE: '/employee/dashboard', MANAGER: '/manager/dashboard', TRAINING: '/training/executive', FINANCE: '/finance/approvals',
@@ -22,6 +22,10 @@ export class Auth {
   readonly role = signal<Role | null>(null);
   readonly roles = signal<Role[]>([]);
   readonly user = signal<SessionUser | null>(null);
+  /** When the server-side session ends (ms since epoch). The access token is renewed silently; this is the real deadline. */
+  readonly sessionExpiresAt = signal<number | null>(null);
+  /** Shown on the login page after an automatic sign-out. */
+  readonly notice = signal('');
   readonly loggedIn = computed(() => !!this.token());
   /** Bumped on role switch / logout so views can drop scoped client state and abort subscriptions. */
   readonly epoch = signal(0);
@@ -29,6 +33,7 @@ export class Auth {
 
   private apply(r: SessionResponse): void {
     this.token.set(r.accessToken); this.role.set(r.role); this.roles.set(r.roles); this.user.set(r.user);
+    this.sessionExpiresAt.set(r.sessionExpiresAt ? Date.parse(r.sessionExpiresAt) : null);
   }
 
   login(login: string, password: string, role: Role): Observable<SessionResponse> {
@@ -65,6 +70,29 @@ export class Auth {
       headers: { Authorization: `Bearer ${this.token()}` } }).pipe(tap((r) => { this.epoch.update((e) => e + 1); this.apply(r); this.router.navigateByUrl(ROLE_HOME[r.role]); }));
   }
 
+  /** "Stay signed in": asks the server to push the session end out (capped server-side). */
+  extend(): Observable<SessionResponse> {
+    return this.http.post<SessionResponse>('/api/v1/auth/extend', {}, { withCredentials: true }).pipe(tap((r) => this.sessionExpiresAt.set(r.sessionExpiresAt ? Date.parse(r.sessionExpiresAt) : null)));
+  }
+
+  /**
+   * Asks the server whether the session is really over before this tab signs out. Another tab may have extended it (this tab's copy of the
+   * deadline is then stale), and the browser clock may differ from the server's. Returns true when the session is still valid.
+   */
+  async stillValid(): Promise<boolean> {
+    try {
+      const r = await firstValueFrom(this.http.get<SessionResponse>('/api/v1/auth/session'));
+      this.sessionExpiresAt.set(r.sessionExpiresAt ? Date.parse(r.sessionExpiresAt) : null);
+      return (this.sessionExpiresAt() ?? Infinity) > Date.now();
+    } catch { return false; }
+  }
+
+  /** The session ended while the page was open: sign out and say why on the login page. */
+  expire(): void {
+    this.notice.set('Your session expired. Please sign in again.');
+    this.logout();
+  }
+
   logout(): void {
     this.http.post('/api/v1/auth/logout', {}, { withCredentials: true }).subscribe({ error: () => undefined });
     this.clear();
@@ -72,7 +100,7 @@ export class Auth {
   }
 
   private clear(): void {
-    this.token.set(null); this.role.set(null); this.roles.set([]); this.user.set(null); this.epoch.update((e) => e + 1);
+    this.token.set(null); this.role.set(null); this.roles.set([]); this.user.set(null); this.sessionExpiresAt.set(null); this.epoch.update((e) => e + 1);
   }
 }
 

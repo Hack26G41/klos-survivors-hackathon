@@ -10,7 +10,8 @@ import { Query } from '../core/query';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
 import { Badge, Button, Input, Modal, Panel, Select } from '../ui';
-import { tone } from '../core/status';
+import { label, tone } from '../core/status';
+import { UrlState } from '../core/url-state';
 
 const short = (v: unknown): string => { const s = v == null ? '' : String(v); return s.length > 70 ? s.slice(0, 70) + '…' : s; };
 
@@ -20,7 +21,7 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
   imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Select],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Imports" subtitle="Load source files in dependency order. Re-importing the same file is a no-op; rejected rows are listed as diagnostics." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Imports" subtitle="Load source files in dependency order. Re-importing the same file is a no-op; rejected rows are listed as diagnostics." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><button ui-button variant="primary" [loading]="running()" (click)="runAll()">{{ 'Run all from data folder' | tx }}</button></div>
       <ui-panel heading="Upload a file" subheading="Choose the source it represents. Files stay on the server; nothing is committed to Git.">
         <div class="row up">
@@ -31,7 +32,7 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
         @if (!file() || !adapter()) { <p class="muted">{{ 'Choose a source and a file to enable the upload.' | tx }}</p> }
       </ui-panel>
       <ui-panel heading="Import runs" [flush]="true">
-        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Import jobs" [actionsTpl]="act" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
+        <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Import jobs" [actionsTpl]="act" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
       </ui-panel>
     </app-page>
     <ng-template #act let-r>@if (+(r['rowsRejected'] ?? 0) > 0 || +(r['diagnostics'] ?? 0) > 0) { <button ui-button size="sm" (click)="diag(r)">{{ 'Diagnostics' | tx }}</button> }</ng-template>
@@ -43,7 +44,7 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
 })
 export class Imports {
   private readonly api = inject(Api); private readonly acts = inject(Act);
-  protected readonly page = signal(0); protected readonly running = signal(false); protected readonly uploading = signal(false);
+  protected readonly page = signal(0); protected readonly size = signal(25); protected readonly running = signal(false); protected readonly uploading = signal(false);
   protected readonly adapter = signal(''); protected readonly file = signal<File | null>(null);
   protected readonly dOpen = signal(false); protected readonly sel = signal<Row | null>(null);
   protected readonly cols: GridCol[] = [
@@ -52,7 +53,8 @@ export class Imports {
     { key: 'rowsRejected', label: 'Rejected', kind: 'num', align: 'end' }, { key: 'startedAt', label: 'Started', kind: 'date' },
   ];
   protected readonly dCols: GridCol[] = [{ key: 'severity', label: 'Severity', kind: 'badge' }, { key: 'code', label: 'Code', kind: 'mono' }, { key: 'rowRef', label: 'Row' }, { key: 'message', label: 'Message' }];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/imports', { page: this.page() }));
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/imports', { page: this.page(), size: this.size() }));
+  protected readonly exportAll = () => this.api.fetchAll<Row>('/imports');
   private readonly adapters = new Query(() => this.api.get<{ adapter: string }[]>('/imports/adapters'));
   protected readonly adapterOptions = computed(() => [{ value: '', label: 'Select source…' }, ...(this.adapters.data() ?? []).map((a) => ({ value: a.adapter, label: a.adapter }))]);
   private readonly selId = signal('');
@@ -73,7 +75,7 @@ export class Imports {
   imports: [Tx, PageFrame, Panel, Grid, Button, RouterLink, Input],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="IFCAM synchronization" subtitle="Reconcile the previous IFCAM directory with HR. Produces the directory CSV and a Change Report." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="IFCAM synchronization" subtitle="Reconcile the previous IFCAM directory with HR. Produces the directory CSV and a Change Report." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <ui-panel heading="Run a synchronization" subheading="The same inputs and reference date return the existing run instead of creating a duplicate.">
         <div class="row up">
           <ui-input label="Reference date (optional)" type="date" [(value)]="refDate" [error]="dateError()" />
@@ -119,14 +121,14 @@ export class Ifcam {
   imports: [Tx, PageFrame, Panel, Grid, Select, Input, Button, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Change report" [subtitle]="'Run ' + id() + ' — what changed against the previous directory.'" [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Change report" [subtitle]="'Run ' + id() + ' — what changed against the previous directory.'" [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       <div actions><a ui-button routerLink="/training/ifcam">{{ 'Back to runs' | tx }}</a></div>
       <div class="row filters">
         <ui-select label="Action" [options]="actions" [(value)]="action" />
         <ui-input label="Field" [(value)]="field" />
         <ui-input label="ExternalId" [(value)]="externalId" />
       </div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Changes" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Changes" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
     </app-page>
   `,
   styles: `.filters { align-items: flex-end; flex-wrap: wrap; }`,
@@ -134,16 +136,17 @@ export class Ifcam {
 export class IfcamChanges {
   readonly id = input.required<string>();
   private readonly api = inject(Api);
-  protected readonly page = signal(0); protected readonly action = signal(''); protected readonly field = signal(''); protected readonly externalId = signal('');
+  protected readonly page = signal(0); protected readonly size = signal(25); protected readonly action = signal(''); protected readonly field = signal(''); protected readonly externalId = signal('');
   protected readonly actions = [{ value: '', label: 'All actions' }, { value: 'Added', label: 'Added' }, { value: 'Modified', label: 'Modified' }, { value: 'Removed', label: 'Removed' }];
   protected readonly cols: GridCol[] = [
     { key: 'externalId', label: 'ExternalId', kind: 'mono' }, { key: 'action', label: 'Action', kind: 'badge' }, { key: 'field', label: 'Field' },
     { key: 'beforeShort', label: 'Before' }, { key: 'afterShort', label: 'After' },
   ];
-  private readonly raw = new Query(() => this.api.get<PageOf<Row>>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId(), page: this.page() }));
+  private readonly raw = new Query(() => this.api.get<PageOf<Row>>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId(), page: this.page(), size: this.size() }));
+  protected readonly exportAll = async () => (await this.api.fetchAll<Row>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId() })).map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']) }));
   protected readonly q = {
     data: computed<PageOf<Row> | null>(() => { const d = this.raw.data(); return d ? { ...d, items: d.items.map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']) })) } : null; }),
-    loading: this.raw.loading, error: this.raw.error,
+    loading: this.raw.loading, error: this.raw.error, reload: () => this.raw.reload(),
   };
   constructor() { effect(() => { this.action(); this.field(); this.externalId(); untracked(() => this.page.set(0)); }); }
 }
@@ -154,7 +157,7 @@ export class IfcamChanges {
   imports: [Tx, PageFrame, Panel, Input, Button, Grid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Business configuration" subtitle="Changing a value creates a new revision and recalculates compliance. The IFCAM schema and approval stages are fixed." [loading]="q.loading()" [error]="q.error()">
+    <app-page title="Business configuration" subtitle="Changing a value creates a new revision and recalculates compliance. The IFCAM schema and approval stages are fixed." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (q.data(); as c) {
         <ui-panel [heading]="'Active revision ' + c['active'].revision" [subheading]="'Recalculation: ' + (c['recalculation']?.status ?? 'n/a')">
           <form class="grid" novalidate (submit)="$event.preventDefault(); save()">
@@ -216,25 +219,53 @@ export class Configuration {
 /* --------------------------------------------------------------- Audit */
 @Component({
   selector: 'app-audit',
-  imports: [PageFrame, Panel, Grid, Input],
+  imports: [Tx, PageFrame, Panel, Grid, Input, Select, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Audit log" subtitle="Who did what, when. Denied attempts are recorded with the outcome DENIED." [loading]="q.loading()" [error]="q.error()">
-      <div class="row filters"><ui-input label="Action" [(value)]="action" /><ui-input label="Entity type" [(value)]="entityType" /></div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Audit events" [page]="page()" [size]="25" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" /></ui-panel>
+    <app-page title="Audit log" subtitle="Who did what, when. Denied attempts, including failed sign-ins, are recorded with the outcome DENIED." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
+      <form class="row filters" (submit)="$event.preventDefault()" [attr.aria-label]="'Audit filters' | tx">
+        <ui-input label="Actor" icon="search" type="search" [(value)]="actor" />
+        <ui-select label="Role" [options]="roleOptions()" [(value)]="role" />
+        <ui-select label="Action" [options]="actionOptions()" [(value)]="action" />
+        <ui-select label="Outcome" [options]="outcomes" [(value)]="outcome" />
+        <ui-input label="From" type="date" [(value)]="from" [error]="rangeError()['from'] ?? ''" />
+        <ui-input label="To" type="date" [(value)]="to" [error]="rangeError()['to'] ?? ''" />
+        @if (u.filtered(['page', 'size', 'sort'])) { <button ui-button type="button" variant="ghost" (click)="u.clear(['size', 'sort'])">{{ 'Clear filters' | tx }}</button> }
+      </form>
+      <ui-panel [flush]="true">
+        <app-grid [cols]="cols" [rows]="rows()" caption="Audit events" [loading]="q.loading()" [exportFn]="exportServer" [serverSort]="true" [(sort)]="sort"
+          [filtered]="u.filtered(['page', 'size', 'sort'])" (clearFilters)="u.clear(['size', 'sort'])" emptyText="No audit events yet."
+          [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
+      </ui-panel>
     </app-page>
   `,
-  styles: `.filters { align-items: flex-end; }`,
+  styles: `.filters { align-items: flex-end; flex-wrap: wrap; }`,
 })
 export class Audit {
   private readonly api = inject(Api);
-  protected readonly page = signal(0); protected readonly action = signal(''); protected readonly entityType = signal('');
+  protected readonly u = new UrlState({ actor: '', role: '', action: '', outcome: '', from: '', to: '', page: 0, size: 25, sort: '' }, { pageKey: 'page', textKeys: ['actor'] });
+  protected readonly actor = this.u.v.actor; protected readonly role = this.u.v.role; protected readonly action = this.u.v.action; protected readonly outcome = this.u.v.outcome;
+  protected readonly from = this.u.v.from; protected readonly to = this.u.v.to; protected readonly page = this.u.v.page; protected readonly size = this.u.v.size; protected readonly sort = this.u.v.sort;
+  protected readonly outcomes = [{ value: '', label: 'All outcomes' }, { value: 'OK', label: 'OK' }, { value: 'DENIED', label: 'Denied' }, { value: 'FAILED', label: 'Failed' }];
   protected readonly cols: GridCol[] = [
-    { key: 'at', label: 'When', kind: 'datetime' }, { key: 'actorName', label: 'Actor' }, { key: 'actorRole', label: 'Role' }, { key: 'action', label: 'Action', kind: 'mono' },
+    { key: 'at', label: 'When', kind: 'datetime' }, { key: 'actor', label: 'Actor', sortable: false }, { key: 'actorRole', label: 'Role' }, { key: 'action', label: 'Action', kind: 'mono' },
     { key: 'entityType', label: 'Entity' }, { key: 'entityId', label: 'Id', kind: 'mono' }, { key: 'outcome', label: 'Outcome', kind: 'badge' },
   ];
-  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/audit', { action: this.action(), entityType: this.entityType(), page: this.page() }));
-  constructor() { effect(() => { this.action(); this.entityType(); untracked(() => this.page.set(0)); }); }
+  private readonly facets = new Query(() => this.api.get<{ actions: string[]; roles: string[] }>('/audit/facets'));
+  protected readonly roleOptions = computed(() => [{ value: '', label: 'All roles' }, ...(this.facets.data()?.roles ?? []).map((r) => ({ value: r, label: label(r) }))]);
+  protected readonly actionOptions = computed(() => [{ value: '', label: 'All actions' }, ...(this.facets.data()?.actions ?? []).map((a) => ({ value: a, label: a }))]);
+  protected readonly rangeError = computed(() => validateDateRange(this.from(), this.to()));
+  /** An invalid range is never sent; the inline error explains why nothing changed. */
+  private params() {
+    const bad = Object.keys(this.rangeError()).length > 0;
+    const [k, d] = this.sort().split(':');
+    return { actor: this.actor(), role: this.role(), action: this.action(), outcome: this.outcome(), from: bad ? '' : this.from(), to: bad ? '' : this.to(), sort: k || undefined, dir: k ? d : undefined };
+  }
+  protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/audit', { ...this.params(), page: this.page(), size: this.size() }));
+  /** A failed sign-in has no signed-in actor; show the login that was tried so the row is still attributable. */
+  protected readonly rows = computed<Row[]>(() => (this.q.data()?.items ?? []).map((r) => ({ ...r, actor: r['actorName'] ?? (r['action'] === 'LOGIN' ? r['entityId'] : null) })));
+  /** The export is produced by the server from the same filters as the list, and is itself audited. */
+  protected readonly exportServer = () => this.api.download('/audit/export', 'audit-log.csv', this.params());
 }
 
 /* ------------------------------------------------------------- Reports */
