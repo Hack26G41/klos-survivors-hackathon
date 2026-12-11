@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: klx-config
+data:
+  POSTGRES_DB: klx
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/klx
+  OLLAMA_BASE_URL: http://ollama:11434
+  CHAT_MODEL: qwen3:14b
+  EMBED_MODEL: nomic-embed-text
+  EMBEDDING_DIMENSION: '768'
+  MCP_BASE_URL: https://mcp-server:8443
+  BACKEND_INTERNAL_URL: https://backend:8443
+  CLOUD_FALLBACK_ENABLED: 'false'
+  DEMO_AUTH_ENABLED: 'false'
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate

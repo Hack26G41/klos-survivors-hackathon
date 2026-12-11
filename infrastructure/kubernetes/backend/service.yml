@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+  - name: internal-tls
+    port: 8443
+    targetPort: internal-tls

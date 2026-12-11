@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: klx-https
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - learning.example.invalid
+    secretName: klx-edge-tls
+  rules:
+  - host: learning.example.invalid
+    http:
+      paths:
+      - path: /api/v1
+        pathType: Prefix
+        backend:
+          service:
+            name: backend
+            port:
+              name: http
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend
+            port:
+              name: http

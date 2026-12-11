@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ollama
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ollama
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: ollama
+        image: ollama/ollama:0.40.16
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: ollama
+          containerPort: 11434
+        resources:
+          requests:
+            cpu: '4'
+            memory: 16Gi
+          limits:
+            cpu: '8'
+            memory: 24Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: storage
+          mountPath: /root/.ollama
+        startupProbe:
+          httpGet:
+            port: ollama
+            path: /api/version
+          periodSeconds: 10
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            port: ollama
+            path: /api/version
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            port: ollama
+            path: /api/version
+          periodSeconds: 10
+          failureThreshold: 3
+      volumes:
+      - name: storage
+        persistentVolumeClaim:
+          claimName: ollama-models
+  strategy:
+    type: Recreate

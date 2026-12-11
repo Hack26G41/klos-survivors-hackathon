@@ -1,0 +1,5833 @@
+{
+  "contractVersion": 1,
+  "tools": [
+    {
+      "name": "get_my_learning_profile",
+      "description": "Own learning dashboard.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/dashboards",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Dashboard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Dashboard": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
+    },
+    {
+      "name": "get_my_pending_training",
+      "description": "Own incomplete mandatory training.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_my_next_deadline",
+      "description": "Own next dated pending obligation.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Obligation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "UNAVAILABLE",
+        "evidenceIds": [],
+        "data": null
+      }
+    },
+    {
+      "name": "get_my_recommendations",
+      "description": "Own recommendations.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/recommendations",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Recommendation"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Recommendation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "courseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "recommendedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "courseId",
+              "state",
+              "recommendedAt"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_my_compliance",
+      "description": "Own official compliance.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Compliance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Compliance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "status": "example",
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
+    },
+    {
+      "name": "get_my_certifications",
+      "description": "Own certification records.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/certifications",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Certification"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Certification": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "issuer": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "obtainedDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "expiryDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "relevant": {
+                "type": "boolean"
+              },
+              "evidenceReference": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "validationState": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "replacesId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "issuer",
+              "obtainedDate",
+              "expiryDate",
+              "relevant",
+              "evidenceReference",
+              "validationState"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_my_learning_path_progress",
+      "description": "Own assigned learning paths.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "backendReadMapping": "/learning-paths",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PathProgress"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "PathProgress": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pathId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "completedMandatory": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "totalMandatory": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "modules": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PathModule"
+                }
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "pathId",
+              "name",
+              "completedMandatory",
+              "totalMandatory",
+              "complete",
+              "modules",
+              "evidenceIds",
+              "warnings"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_team_compliance",
+      "description": "Direct-report compliance.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "team",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Compliance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Compliance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "status": "example",
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
+    },
+    {
+      "name": "get_team_at_risk_employees",
+      "description": "Direct reports with At Risk employee status.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "team",
+      "backendReadMapping": "ComplianceQueries",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Employee"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Employee": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "businessUnit": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "department": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "managerId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "active"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_team_non_compliant_employees",
+      "description": "Direct reports with Non-Compliant employee status.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "team",
+      "backendReadMapping": "ComplianceQueries",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Employee"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Employee": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "businessUnit": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "department": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "managerId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "active"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_team_upcoming_deadlines",
+      "description": "Direct-report upcoming deadlines.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "team",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_company_compliance",
+      "description": "Company compliance as of configured reference date.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Compliance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Compliance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "status": "example",
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
+    },
+    {
+      "name": "get_compliance_by_business_unit",
+      "description": "Company compliance by current primary BU and Unknown.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/kpis",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_overdue_obligations",
+      "description": "Overdue obligations within authorized company scope.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/compliance",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_training_kpis",
+      "description": "Authorized defined KPIs and coverage.",
+      "roles": [
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "scoped",
+      "backendReadMapping": "/kpis",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_training_hours",
+      "description": "Authorized total and average observed hours.",
+      "roles": [
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "scoped",
+      "backendReadMapping": "/kpis",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_training_request_statistics",
+      "description": "Authorized request and implementation metrics.",
+      "roles": [
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "scoped",
+      "backendReadMapping": "/kpis",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "search_training_catalogue",
+      "description": "Search active authorized catalogue.",
+      "roles": [
+        "EMPLOYEE",
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "catalogue",
+      "backendReadMapping": "/courses",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Course"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Course": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "durationHours": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "costEur": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "externalUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "category",
+              "provider",
+              "active"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {
+        "query": "risk"
+      },
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_course_details",
+      "description": "Read one authorized active course.",
+      "roles": [
+        "EMPLOYEE",
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "catalogue",
+      "backendReadMapping": "/courses/{id}",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "courseId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Course"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Course": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "durationHours": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "costEur": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "externalUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "description",
+              "category",
+              "provider",
+              "active"
+            ]
+          },
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {
+        "courseId": "00000000-0000-4000-8000-000000000001"
+      },
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "UNAVAILABLE",
+        "evidenceIds": [],
+        "data": null
+      }
+    },
+    {
+      "name": "get_ifcam_change_summary",
+      "description": "Read latest or supplied synchronization summary.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/ifcam/synchronizations/{id}",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IfcamRun"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "IfcamRun": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "modified": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "added",
+              "removed",
+              "modified",
+              "referenceDate"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "UNAVAILABLE",
+        "evidenceIds": [],
+        "data": null
+      }
+    },
+    {
+      "name": "get_ifcam_change_report",
+      "description": "Read scoped field-level report.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/ifcam/synchronizations/{id}/changes",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/IfcamChange"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "IfcamChange": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "externalId": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "action": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "before": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "after": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "externalId",
+              "action",
+              "field"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_import_diagnostics",
+      "description": "Read typed import diagnostics.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/imports/{id}/diagnostics",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "importId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Diagnostic"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Diagnostic": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sourceFile": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "field": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "code": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "id",
+              "sourceFile",
+              "code",
+              "message"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {
+        "importId": "00000000-0000-4000-8000-000000000001"
+      },
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_authorized_audit_events",
+      "description": "Read authorized and minimized audit events.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/audit",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Audit"
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Audit": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "actorId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "selectedRole": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "EMPLOYEE",
+                      "MANAGER",
+                      "TRAINING",
+                      "FINANCE"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "action": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sourceFile": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceRow": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "correlationId": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "before": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "after": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "action",
+              "occurredAt",
+              "correlationId"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": []
+      }
+    },
+    {
+      "name": "get_business_configuration",
+      "description": "Read approved business configuration projection.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "company",
+      "backendReadMapping": "/configuration",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Config"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Config": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "intervalStart": {
+                "type": "string",
+                "format": "date"
+              },
+              "intervalEnd": {
+                "type": "string",
+                "format": "date"
+              },
+              "shortHours": {
+                "type": "number",
+                "minimum": 0
+              },
+              "shortWarningDays": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "longWarningDays": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "certificationWarningDays": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notificationRules": {
+                "type": "object"
+              },
+              "businessMappings": {
+                "type": "object"
+              },
+              "approverIds": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "revision",
+              "referenceDate",
+              "intervalStart",
+              "intervalEnd",
+              "shortHours",
+              "shortWarningDays",
+              "longWarningDays",
+              "certificationWarningDays",
+              "notificationRules",
+              "businessMappings",
+              "approverIds"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "revision": 0,
+          "referenceDate": "2026-12-10",
+          "intervalStart": "2026-12-10",
+          "intervalEnd": "2026-12-10",
+          "shortHours": 0,
+          "shortWarningDays": 0,
+          "longWarningDays": 0,
+          "certificationWarningDays": 0,
+          "notificationRules": {},
+          "businessMappings": {},
+          "approverIds": {}
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: klx-learning
+resources:
+- namespace.yml
+- configmap.yml
+- postgres/pvc.yml
+- ollama/pvc.yml
+- frontend/deployment.yml
+- frontend/service.yml
+- backend/deployment.yml
+- backend/service.yml
+- mcp-server/deployment.yml
+- mcp-server/service.yml
+- postgres/statefulset.yml
+- postgres/service.yml
+- ollama/deployment.yml
+- ollama/service.yml
+- ingress.yml
+- network-policy.yml

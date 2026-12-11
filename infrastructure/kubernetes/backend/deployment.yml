@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: backend
+        image: registry.example.invalid/klx/backend:spec-placeholder
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: internal-tls
+          containerPort: 8443
+        resources:
+          requests:
+            cpu: '1'
+            memory: 1Gi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+          runAsNonRoot: true
+        envFrom:
+        - configMapRef:
+            name: klx-config
+        env:
+        - name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: klx-runtime
+              key: SPRING_DATASOURCE_USERNAME
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: klx-runtime
+              key: SPRING_DATASOURCE_PASSWORD
+        - name: JWT_SIGNING_KEY
+          valueFrom:
+            secretKeyRef:
+              name: klx-runtime
+              key: JWT_SIGNING_KEY
+        - name: DELEGATION_SIGNING_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: backend-delegation
+              key: DELEGATION_SIGNING_PRIVATE_KEY
+        - name: DELEGATION_PEER_VERIFY_KEY
+          valueFrom:
+            secretKeyRef:
+              name: backend-delegation
+              key: DELEGATION_PEER_VERIFY_KEY
+        volumeMounts:
+        - name: internal-tls
+          mountPath: /run/klx/tls
+          readOnly: true
+        startupProbe:
+          httpGet:
+            port: http
+            path: /actuator/health/liveness
+          periodSeconds: 5
+          failureThreshold: 24
+        readinessProbe:
+          httpGet:
+            port: http
+            path: /actuator/health/readiness
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            port: http
+            path: /actuator/health/liveness
+          periodSeconds: 10
+          failureThreshold: 3
+      volumes:
+      - name: internal-tls
+        secret:
+          secretName: backend-internal-tls
