@@ -35,6 +35,8 @@ cp .env.example .env     # set the three secrets; never commit .env
 docker compose up --build   # web on http://localhost:4200 (written but untested: no Docker daemon was available)
 ```
 
+To start again from the organiser's files, `docker compose down -v && docker compose up -d --build` (deletes the local database). To reset the Azure database before the final comparison, see [`docs/azure-database-reset.md`](docs/azure-database-reset.md).
+
 ### Optional OpenAI model
 
 Without an API key the assistant answers deterministically from the same typed tools and says so ("Deterministic" under *How was this answered?*). To phrase answers with an OpenAI model, set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-6-sol`) in `.env` or the environment. The model never sees data outside the caller's scope and the code checks its numbers against tool results. The tool results for the question are sent to OpenAI, so they leave this machine.
