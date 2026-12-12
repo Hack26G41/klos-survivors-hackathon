@@ -195,7 +195,7 @@ export class CareerPath {
         </ui-panel>
       }
     </app-page>
-    <ng-template #draftTpl let-r>@if (r['noCourse']) { <button ui-button size="sm" variant="soft" [loading]="drafting() === r['id']" (click)="draft(r)">{{ 'Draft a course' | tx }}</button> }</ng-template>
+    <ng-template #draftTpl let-r>@if (r['draftPending']) { <span class="muted">{{ 'Draft awaiting review' | tx }}</span> } @else if (r['noCourse']) { <button ui-button size="sm" variant="soft" [loading]="drafting() === r['id']" (click)="draft(r)">{{ 'Draft a course' | tx }}</button> }</ng-template>
     <ui-modal [open]="!!rejecting()" (openChange)="rejecting.set(null)" heading="Reject this draft?" width="480px">
       <ui-textarea label="Reason" [rows]="3" [(value)]="reason" />
       <div footer>

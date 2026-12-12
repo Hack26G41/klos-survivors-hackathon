@@ -293,6 +293,7 @@ public class CareerService {
             m.put("id", k.id()); m.put("name", k.name()); m.put("peopleNeeding", n[0]); m.put("peopleWithSkill", n[1]); m.put("throughTraining", n[2]);
             m.put("coverage", n[0] == 0 ? null : Math.round(n[1] * 100.0 / n[0])); m.put("gap", n[0] - n[1]);
             m.put("courses", i.offer().get(k.id()).size()); m.put("noCourse", i.offer().get(k.id()).isEmpty()); m.put("positions", skillPositions.get(k.id()));
+            m.put("draftPending", i.offer().get(k.id()).isEmpty() && c.is("TRAINING") && pendingDraft(k.id()) != null);
             skillRows.add(m);
         }
         skillRows.sort(Comparator.comparing((Map<String, Object> m) -> !Boolean.TRUE.equals(m.get("noCourse"))).thenComparing(m -> -((Integer) m.get("gap"))));
@@ -467,6 +468,8 @@ public class CareerService {
         out.put("skill", Map.of("id", k.id(), "name", k.name()));
         out.put("existing", existing);
         if (!existing.isEmpty() && !force) { out.put("draft", null); out.put("note", "The catalogue already has courses for this skill. Link one instead, or ask again to draft a new one anyway."); return out; }
+        String pending = pendingDraft(k.id());
+        if (pending != null) { out.put("draft", draftView(pending)); out.put("alreadyDrafted", true); out.put("note", "A draft for this skill is already waiting for review."); return out; }
         out.put("draft", createDraft(c, k));
         return out;
     }
@@ -505,6 +508,12 @@ public class CareerService {
         audit.record(c, "COURSE_DRAFTED", "course", id, null, Map.of("skill", k.id(), "title", pv.get("title")));
         data.invalidate();
         return draftView(id);
+    }
+
+    /** The draft for a skill still waiting for Training's review, if any: a skill gets one draft at a time. */
+    String pendingDraft(String skillId) {
+        var l = jdbc.queryForList("select c.course_id from skill_course_link l join course c on c.course_id = l.course_id where l.skill_id = ? and l.source = 'AI_DRAFT' and c.origin = 'AI_DRAFT' and not c.active order by c.course_id limit 1", String.class, skillId);
+        return l.isEmpty() ? null : l.get(0);
     }
 
     public Map<String, Object> draftView(String id) {

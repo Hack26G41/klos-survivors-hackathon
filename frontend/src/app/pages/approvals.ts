@@ -100,7 +100,7 @@ export class Approvals {
     ...r, waiting: `${r['waitingDays'] ?? 0} d`, sla: r['escalated'] ? 'ESCALATED' : r['delegated'] ? 'DELEGATED' : 'ON_TIME',
   })));
   protected readonly subtitle = computed(() => ({
-    MANAGER: 'Requests from your direct reports, first stage.', TRAINING: 'Requests that passed manager approval.',
+    MANAGER: 'Requests from your direct reports, first stage.', TRAINING: 'Requests that passed manager approval, or whose requester has no manager on record.',
     FINANCE: 'Paid requests that passed Manager and Training approval.',
   } as Record<string, string>)[this.auth.role() ?? ''] ?? '');
   protected base(): string { return `/${ROLE_PREFIX[this.auth.role() ?? 'MANAGER']}/approvals`; }

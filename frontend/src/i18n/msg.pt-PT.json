@@ -1096,5 +1096,7 @@
   "Voluntary": "Voluntário",
   "OK": "OK",
   "Accepted": "Aceite",
-  "No active manager on record, so the Manager stage is skipped and Training decides.": "Não há gestor ativo registado: a etapa Gestor é saltada e a Formação decide."
+  "No active manager on record, so the Manager stage is skipped and Training decides.": "Não há gestor ativo registado: a etapa Gestor é saltada e a Formação decide.",
+  "Draft awaiting review": "Rascunho a aguardar revisão",
+  "Requests that passed manager approval, or whose requester has no manager on record.": "Pedidos aprovados pelo gestor, ou cujo requerente não tem gestor registado."
 }

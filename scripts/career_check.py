@@ -150,6 +150,9 @@ check("Drafts", "a skill the catalogue covers gets existing courses, not a draft
 s, d = call("POST", "/skills/mainframe/drafts", T, {})
 draft = d.get("draft") or {}
 check("Drafts", "an uncovered skill gets a draft, saved inactive", s == 200 and draft.get("status") == "AWAITING_REVIEW", d)
+s, again = call("POST", "/skills/mainframe/drafts", T, {})
+check("Drafts", "drafting again while one waits for review returns the same draft", again.get("alreadyDrafted") and again["draft"]["id"] == draft["id"], again.get("note"))
+check("Drafts", "the skill shows a draft awaiting review", [k for k in call("GET", "/skills/workforce", T)[1]["skills"] if k["id"] == "mainframe"][0]["draftPending"])
 check("Drafts", "Employees cannot find a draft", call("GET", "/courses?q=Mainframe", E)[1]["total"] == 0)
 s, x = call("POST", f"/skills/drafts/{draft['id']}/reject", T, {"reason": ""})
 check("Drafts", "rejecting needs a reason", s == 422, s)

@@ -1096,5 +1096,7 @@
   "Voluntary": "Volontaire",
   "OK": "OK",
   "Accepted": "Accepté",
-  "No active manager on record, so the Manager stage is skipped and Training decides.": "Aucun manager actif n'est enregistré : l'étape Manager est sautée et la Formation décide."
+  "No active manager on record, so the Manager stage is skipped and Training decides.": "Aucun manager actif n'est enregistré : l'étape Manager est sautée et la Formation décide.",
+  "Draft awaiting review": "Brouillon en attente de relecture",
+  "Requests that passed manager approval, or whose requester has no manager on record.": "Demandes approuvées par le manager, ou dont le demandeur n'a aucun manager enregistré."
 }
