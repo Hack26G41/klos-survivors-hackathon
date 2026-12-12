@@ -49,9 +49,13 @@ public class AnalyticsController {
 
     @GetMapping("/kpis")
     public Map<String, Object> kpis(Caller c, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
-                                    @RequestParam(required = false) String businessUnit, @RequestParam(required = false) String category) {
+                                    @RequestParam(required = false) String businessUnit, @RequestParam(required = false) String category,
+                                    @RequestParam(required = false) String employeeId) {
         c.require("MANAGER", "TRAINING");
-        return kpis.compute(scope.visible(c), new KpiService.Filter(from, to, businessUnit, category));
+        Set<UUID> vis = scope.visible(c);
+        UUID one = employeeId == null || employeeId.isBlank() ? null : scope.parse(employeeId);
+        if (one != null && !vis.contains(one)) throw ApiException.notFound();
+        return kpis.compute(vis, new KpiService.Filter(from, to, businessUnit, category, one));
     }
 
     @GetMapping("/dashboards")

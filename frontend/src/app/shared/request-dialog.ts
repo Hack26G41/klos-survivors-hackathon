@@ -12,7 +12,7 @@ import { CoursePicker, PickedCourse } from './course-picker';
   imports: [Tx, Modal, Input, Textarea, Button, Segmented, Select, CoursePicker],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ui-modal [(open)]="open" heading="Request training" description="Goes to your manager, then Training. Requests with a cost above 0 also go to Finance." width="560px">
+    <ui-modal [(open)]="open" [heading]="free() ? 'Enrol in a free course' : 'Request training'" description="Free courses need no approval. Requests with a cost go to your manager, then Training, then Finance." width="560px">
       <form class="stack" novalidate (submit)="$event.preventDefault(); submit()" aria-label="Request training">
         <ui-segmented label="Request for" [options]="targets" [(value)]="target" />
         @if (target() === 'course') {
@@ -25,17 +25,21 @@ import { CoursePicker, PickedCourse } from './course-picker';
           <ui-input label="Cost (EUR)" type="number" inputmode="decimal" [(value)]="cost" [error]="show('costEur')" />
           <ui-input label="Duration (hours)" type="number" inputmode="decimal" [(value)]="hours" [error]="show('durationHours')" />
         </div>
+        @if (free()) {
+          <p class="free" role="status">{{ 'With no cost, there is nothing to approve: you are enrolled straight away. Enter a cost only for something to pay, such as an exam or an external session.' | tx }}</p>
+        } @else {
         <ui-textarea label="Justification" [rows]="3" [(value)]="justification" [error]="show('justification')" />
         <ui-input label="Cost centre (optional)" [(value)]="costCenter" />
+        }
         <button type="submit" hidden></button>
       </form>
       <div footer>
         <button ui-button variant="ghost" type="button" (click)="open.set(false)">{{ 'Cancel' | tx }}</button>
-        <button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">{{ 'Submit request' | tx }}</button>
+        <button ui-button variant="primary" type="button" [loading]="busy()" (click)="submit()">{{ (free() ? 'Enrol' : 'Submit request') | tx }}</button>
       </div>
     </ui-modal>
   `,
-  styles: `.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .err { color: var(--danger); font-size: 12.5px; margin-top: -6px; }`,
+  styles: `.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .err { color: var(--danger); font-size: 12.5px; margin-top: -6px; } .free { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }`,
 })
 export class RequestDialog {
   private readonly api = inject(Api); private readonly acts = inject(Act);
@@ -58,6 +62,8 @@ export class RequestDialog {
   private readonly certs = signal<{ value: string; label: string }[]>([]);
   protected readonly certOptions = computed(() => [{ value: '', label: 'Choose a certification…' }, ...this.certs()]);
 
+  /** A free catalogue course bypasses approval: the form enrols instead of submitting a request. */
+  protected readonly free = computed(() => this.target() === 'course' && !!this.course() && Number(this.course()!.costEur ?? -1) === 0 && Number(this.cost() || 0) === 0);
   protected readonly errors = computed(() => validateRequest({
     target: this.target(), courseId: this.course()?.id ?? '', certificationId: this.certificationId(), cost: this.cost(), hours: this.hours(), justification: this.justification(),
   }));
@@ -81,6 +87,12 @@ export class RequestDialog {
 
   protected submit(): void {
     this.attempted.set(true); this.serverErrors.set({});
+    if (this.free()) {
+      this.busy.set(true);
+      this.acts.run(this.api.post('/enrolments', { courseId: this.course()!.id }, idemKey()), 'Enrolled — it now appears in My training',
+        () => { this.busy.set(false); this.open.set(false); this.done.emit(); }, () => this.busy.set(false));
+      return;
+    }
     if (Object.keys(this.errors()).length) return;      // blocked until valid: nothing is sent to the server
     this.busy.set(true);
     const body = { courseId: this.target() === 'course' ? this.course()!.id : null, certificationId: this.target() === 'certification' ? this.certificationId() : null,

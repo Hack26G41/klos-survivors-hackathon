@@ -223,7 +223,14 @@ public class LearningController {
     @PostMapping("/enrolments")
     public Map<String, Object> enrol(Caller c, @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestBody EnrolBody b) {
         c.require("EMPLOYEE");
-        return idem.run(c, "enrol", key, b, () -> {
+        return idem.run(c, "enrol", key, b, () -> enrolFree(c, b.courseId()));
+    }
+
+    /** A free course is assigned straight away: free voluntary self-enrolment bypasses approval (FD 2.9). */
+    public Map<String, Object> enrolFree(Caller c, String courseId) {
+        c.require("EMPLOYEE");
+        EnrolBody b = new EnrolBody(courseId);
+        {
             Course course = b.courseId() == null ? null : data.get().courses.get(b.courseId());
             if (course == null) throw ApiException.notFound();
             if (course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be used");
@@ -235,7 +242,9 @@ public class LearningController {
             jdbc.update("insert into training_assignment(id, employee_id, course_id, type, assigned_date, actor, origin) values (?,?,?,'VOLUNTARY',?,?, 'SELF')", id, c.employeeId(), b.courseId(), data.get().config.referenceDate(), c.id() + ":EMPLOYEE");
             audit.record(c, "ENROLLED", "course", b.courseId(), null, Map.of("enrolment", id));
             data.invalidate();
-            return Map.of("id", id, "courseId", b.courseId(), "type", "VOLUNTARY");
-        });
+            return Map.of("id", id, "courseId", b.courseId(), "type", "VOLUNTARY", "title", String.valueOf(course.title()));
+        }
     }
+
+    public static boolean isFree(Course course) { return course != null && course.cost() != null && course.cost().signum() == 0; }
 }

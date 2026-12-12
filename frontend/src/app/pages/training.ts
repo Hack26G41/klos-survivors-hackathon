@@ -184,11 +184,12 @@ export class IfcamChanges {
   protected readonly cols: GridCol[] = [
     { key: 'externalId', label: 'ExternalId', kind: 'mono' }, { key: 'action', label: 'Action', kind: 'badge' }, { key: 'field', label: 'Field' },
     { key: 'beforeShort', label: 'Before' }, { key: 'afterShort', label: 'After' },
+    { key: 'hrSourceRow', label: 'HR row', align: 'end' }, { key: 'movementList', label: 'Movement' },
   ];
   private readonly raw = new Query(() => this.api.get<PageOf<Row>>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId(), page: this.page(), size: this.size() }));
-  protected readonly exportAll = async () => (await this.api.fetchAll<Row>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId() })).map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']) }));
+  protected readonly exportAll = async () => (await this.api.fetchAll<Row>(`/ifcam/synchronizations/${this.id()}/changes`, { action: this.action(), field: this.field(), externalId: this.externalId() })).map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']), movementList: ((r['movements'] ?? []) as string[]).join(', ') }));
   protected readonly q = {
-    data: computed<PageOf<Row> | null>(() => { const d = this.raw.data(); return d ? { ...d, items: d.items.map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']) })) } : null; }),
+    data: computed<PageOf<Row> | null>(() => { const d = this.raw.data(); return d ? { ...d, items: d.items.map((r) => ({ ...r, beforeShort: short(r['before']), afterShort: short(r['after']), movementList: ((r['movements'] ?? []) as string[]).join(', ') })) } : null; }),
     loading: this.raw.loading, error: this.raw.error, reload: () => this.raw.reload(),
   };
   constructor() { effect(() => { this.action(); this.field(); this.externalId(); untracked(() => this.page.set(0)); }); }

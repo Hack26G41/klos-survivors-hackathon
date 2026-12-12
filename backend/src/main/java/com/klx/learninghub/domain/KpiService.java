@@ -14,7 +14,9 @@ public class KpiService {
     private final DataService data; private final ComplianceEngine engine;
     public KpiService(DataService data, ComplianceEngine engine) { this.data = data; this.engine = engine; }
 
-    public record Filter(LocalDate from, LocalDate to, String bu, String category) {}
+    public record Filter(LocalDate from, LocalDate to, String bu, String category, UUID employee) {
+        public Filter(LocalDate from, LocalDate to, String bu, String category) { this(from, to, bu, category, null); }
+    }
 
     static Map<String, Object> rate(long num, long den) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -33,6 +35,7 @@ public class KpiService {
         for (UUID id : scope) {
             Emp e = s.emp(id);
             if (e == null || !e.active(ref)) continue;
+            if (f.employee() != null && !f.employee().equals(id)) continue;
             if (f.bu() != null && !f.bu().equals(buOf(e))) continue;
             if (f.category() != null && !f.category().equals(e.category())) continue;
             pop.add(id);

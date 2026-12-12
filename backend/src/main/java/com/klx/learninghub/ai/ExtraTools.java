@@ -56,7 +56,7 @@ public class ExtraTools {
     private static String h1(BigDecimal v) { return v == null ? "0" : v.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString(); }
 
     static String stageLabel(String stage, String lang) { return stage == null ? "" : Msg.t(lang, "stage." + stage, switch (stage) { case "MANAGER" -> "your manager"; case "TRAINING" -> "the Training team"; case "FINANCE" -> "Finance"; default -> stage; }); }
-    static String approvalPath(boolean paid, String lang) { return paid ? Msg.t(lang, "path.paid", "paid: manager, Training, then Finance") : Msg.t(lang, "path.free", "free: manager, then Training"); }
+    static String approvalPath(boolean paid, String lang) { return paid ? Msg.t(lang, "path.paid", "paid: manager, Training, then Finance") : Msg.t(lang, "path.free", "free: no approval, you enrol directly"); }
 
     private static String courseTitle(Snapshot s, Request r) {
         if (r.courseId() != null && s.courses.containsKey(r.courseId())) return s.courses.get(r.courseId()).title();
@@ -269,8 +269,10 @@ public class ExtraTools {
                 d.put("myRequestId", req.map(Request::requestId).orElse(null)); d.put("completedByMe", done);
                 mine = done ? Msg.t(L, "course.status.completed", "You have already completed it.") : req.isPresent() ? Msg.t(L, "course.status.requested", "You have already requested it ({0}).", req.get().requestId()) : Msg.t(L, "course.status.none", "You have not requested or completed it.");
             }
-            String summary = Msg.t(L, "course.info", "“{0}”: {1}, {2} h, {3}. Approval path: {4}.", c.title(), c.provider() == null ? "" : c.provider(), h1(c.hours()), paid ? eur(c.cost()) + " €" : Msg.f(L, "free"), approvalPath(paid, L)) + (mine.isEmpty() ? "" : " " + mine);
-            List<Map<String, Object>> blocks = List.of(stats(List.of(tile("Duration", h1(c.hours()) + " h", null), tile("Cost", paid ? eur(c.cost()) + " €" : "Free", null), tile("Approval", paid ? "Manager, Training, Finance" : "Manager, Training", null))),
+            // a missing duration is said to be missing: h1 would turn it into a false "0 h"
+            String duration = c.hours() == null ? Msg.f(L, "duration not recorded") : h1(c.hours()) + " h";
+            String summary = Msg.t(L, "course.info", "“{0}”: {1}, {2}, {3}. Approval path: {4}.", c.title(), c.provider() == null ? "" : c.provider(), duration, paid ? eur(c.cost()) + " €" : Msg.f(L, "free"), approvalPath(paid, L)) + (mine.isEmpty() ? "" : " " + mine);
+            List<Map<String, Object>> blocks = List.of(stats(List.of(tile("Duration", c.hours() == null ? "Not recorded" : duration, null), tile("Cost", paid ? eur(c.cost()) + " €" : "Free", null), tile("Approval", paid ? "Manager, Training, Finance" : "None: enrol directly", null))),
                     map("type", "pills", "items", List.of(map("label", c.title(), "url", c.url()))));
             d.put("_present", present(new ArrayList<>(blocks), List.of(src("Catalogue", b + "/catalogue")), List.of(ask("What is my next deadline?"))));
             return ok(x, d, summary, List.of("course:" + c.courseId()));

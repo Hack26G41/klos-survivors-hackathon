@@ -49,7 +49,7 @@ public final class Msg {
         m("scope.MANAGER", "Je ne peux montrer que vous et vos collaborateurs directs, pas les personnes ou unités hors de votre équipe. Voici votre équipe :", "Só posso mostrar-lhe a si e aos seus subordinados diretos, não pessoas ou unidades fora da sua equipa. Eis a sua equipa:");
         m("scope.EMPLOYEE", "Je ne peux montrer que vos propres données de formation, pas celles d'autres personnes. Voici les vôtres :", "Só posso mostrar os seus próprios dados de formação, não os de outras pessoas. Eis os seus:");
         m("scope.TRAINING", "Je ne peux pas montrer cela. Voici la vue de l'entreprise :", "Não posso mostrar isso. Eis a vista da empresa:");
-        m("plan.title", "Demander les {0} cours", "Pedir os {0} cursos");
+        m("plan.title", "S'inscrire ou demander les {0} cours", "Inscrever-me ou pedir os {0} cursos");
         m("reject.reason", "Quel est le motif du refus de {0} ? Écrivez-le et je préparerai la confirmation.", "Qual é o motivo para rejeitar {0}? Escreva-o e preparo a confirmação.");
         m("reject.title", "Refuser {0}", "Rejeitar {0}");
         m("approve.title", "Approuver {0}", "Aprovar {0}");
@@ -104,11 +104,11 @@ public final class Msg {
         m("cert.expired", "« {0} » a expiré le {1}", "«{0}» expirou em {1}");
         m("cert.ok", "Vous avez {0} certification(s) valide(s).", "Tem {0} certificação(ões) válida(s).");
         m("course.notfound", "Je ne trouve aucun cours actif pour « {0} ».", "Não encontro nenhum curso ativo para «{0}».");
-        m("course.info", "« {0} » : {1}, {2} h, {3}. Parcours d'approbation : {4}.", "«{0}»: {1}, {2} h, {3}. Percurso de aprovação: {4}.");
+        m("course.info", "« {0} » : {1}, {2}, {3}. Parcours d'approbation : {4}.", "«{0}»: {1}, {2}, {3}. Percurso de aprovação: {4}.");
         m("course.status.requested", "Vous l'avez déjà demandée ({0}).", "Já o pediu ({0}).");
         m("course.status.completed", "Vous l'avez déjà terminée.", "Já o concluiu.");
         m("course.status.none", "Vous ne l'avez ni demandée ni terminée.", "Ainda não o pediu nem concluiu.");
-        m("path.free", "gratuit : manager puis Formation", "gratuito: gestor e depois Formação");
+        m("path.free", "gratuit : sans approbation, inscription directe", "gratuito: sem aprovação, inscrição direta");
         m("path.paid", "payant : manager, Formation puis Finance", "pago: gestor, Formação e depois Finanças");
         m("goal.head", "Voici un parcours de {0} cours pour « {1} » ({2} h, {3} € au total).", "Eis um plano de {0} cursos para «{1}» ({2} h, {3} € no total).");
         m("goal.none", "Je ne trouve pas de cours pour « {0} ». Voici les plus proches : {1}.", "Não encontro cursos para «{0}». Os mais próximos: {1}.");

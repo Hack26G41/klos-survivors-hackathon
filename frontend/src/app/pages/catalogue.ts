@@ -16,7 +16,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
   imports: [Tx, PageFrame, Grid, Panel, Input, Button, Modal, Textarea, Select, Checkbox, RequestDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="Catalogue" [subtitle]="isTraining() ? 'Maintain courses; deactivated courses are kept for history.' : 'Enrol directly in free courses, or request any course for approval.'" [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
+    <app-page title="Catalogue" [subtitle]="isTraining() ? 'Maintain courses; deactivated courses are kept for history.' : 'Enrol directly in free courses. Anything with a cost needs approval.'" [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
       @if (isTraining()) { <div actions><button ui-button variant="primary" (click)="edit(null)">{{ 'New course' | tx }}</button></div> }
       <div class="row filters">
         <ui-input label="Search" icon="search" type="search" [(value)]="search" />
@@ -44,8 +44,8 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
     <ng-template #act let-r>
       <div class="row">
         @if (isEmployee()) {
-          @if (r['free']) { <button ui-button size="sm" variant="soft" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="enrol(r)">{{ 'Enrol' | tx }}</button> }
-          <button ui-button size="sm" variant="primary" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="request(r)">{{ 'Request' | tx }}</button>
+          @if (r['free']) { <button ui-button size="sm" variant="primary" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="enrol(r)">{{ 'Enrol' | tx }}</button> }
+          <button ui-button size="sm" [variant]="r['free'] ? 'ghost' : 'primary'" [disabled]="!orderable(r)" [attr.title]="!orderable(r) ? 'This offer is suspended' : r['free'] ? 'Only when there is a cost to approve, such as an exam or an external session' : null" (click)="request(r)">{{ (r['free'] ? 'Request with a cost' : 'Request') | tx }}</button>
         }
         @if (isTraining()) {
           <button ui-button size="sm" (click)="edit(r)">{{ 'Edit' | tx }}</button>

@@ -150,10 +150,14 @@ def main():
     e.say("Can I enrol in Python?", card="CHOOSE_COURSE")
     m = e.say("Please request Docker for me", tools=["search_training_catalogue"])
     kind = next((a["kind"] for a in m.get("actions", []) if a["kind"] in ("CHOOSE_COURSE", "REQUEST_COURSE")), "REQUEST_COURSE")
-    r = e.confirm(m, kind, {"justification": "Needed for my current project", "courseId": None} if kind == "CHOOSE_COURSE" else {"justification": "Needed for my current project"}, "request a course")
-    created = (r or {}).get("result", {}).get("requestId")
-    check("EMPLOYEE", "success names the request, its link and the next approver", created and r["result"].get("route") and r["result"].get("nextApprover"), r)
-    check("EMPLOYEE", "one request was created", len(requests_of(e.token)) == mine + 1, len(requests_of(e.token)))
+    r = e.confirm(m, kind, {"justification": "Needed for my current project", "courseId": None} if kind == "CHOOSE_COURSE" else {"justification": "Needed for my current project"}, "enrol in a free course")
+    # the catalogue is all 0 €, so the course is enrolled directly: free courses never go through approval
+    check("EMPLOYEE", "a free course is enrolled straight away, with its link", (r or {}).get("result", {}).get("enrolled") and r["result"].get("route") == "/employee/training", r)
+    check("EMPLOYEE", "no request was created for it", len(requests_of(e.token)) == mine, len(requests_of(e.token)))
+    # a request with a cost to approve, for the withdraw checks below
+    s, q = call("POST", "/training-requests", e.token, {"courseId": r["result"]["courseId"], "costEur": 60, "durationHours": 1, "justification": "Suite: exam fee"})
+    created = q.get("id") if s in (200, 201) else None
+    check("EMPLOYEE", "a request with a cost still goes to approval", created and q.get("currentStage") == "MANAGER", (s, q))
     e.say("and for Java?", card="CHOOSE_COURSE")
     e.say("show my requests", tools=["get_my_requests"], has=created or "R\\d+")
 

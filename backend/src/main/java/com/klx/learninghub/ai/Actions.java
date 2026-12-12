@@ -293,7 +293,7 @@ public class Actions {
         ToolResult t = results.get("plan_learning_goal");
         if (t == null || !(t.data() instanceof Map<?, ?> m) || !(m.get("courses") instanceof List<?> l) || l.isEmpty()) return;
         List<Map<String, Object>> courses = (List<Map<String, Object>>) l;
-        o.actions.add(card("REQUEST_PLAN", Msg.t(p.lang(), "plan.title", "Request all {0} courses", courses.size()),
+        o.actions.add(card("REQUEST_PLAN", Msg.t(p.lang(), "plan.title", "Enrol in or request all {0} courses", courses.size()),
                 map("courseIds", courses.stream().map(k -> String.valueOf(k.get("id"))).toList(), "names", courses.stream().map(k -> String.valueOf(k.get("title"))).toList(), "totalCostEur", m.get("totalCostEur"), "topic", p.arg("topic"))));
     }
 
@@ -378,7 +378,7 @@ public class Actions {
             case "DELEGATE" -> { line(lines, "Delegate", pl.get("name")); line(lines, "From", pl.get("from")); line(lines, "To", pl.get("to")); button = "Delegate"; }
             case "SWITCH_ROLE" -> { line(lines, "New role", roleName(String.valueOf(pl.get("targetRole")))); button = "Switch role"; notesOut.add("A new conversation starts in the new role."); }
             case "SET_REMINDER" -> { line(lines, "Training", pl.get("title")); line(lines, "Due", pl.get("deadline")); line(lines, "Remind on", pl.get("remindOn")); button = "Set reminder"; }
-            case "REQUEST_PLAN" -> { line(lines, "Courses", String.join(", ", strings(pl.get("names")))); line(lines, "Total cost", pl.get("totalCostEur") + " €"); button = "Request all"; editable = true; notesOut.add("One request is submitted per course, each with its own approval."); }
+            case "REQUEST_PLAN" -> { line(lines, "Courses", String.join(", ", strings(pl.get("names")))); line(lines, "Total cost", pl.get("totalCostEur") + " €"); button = "Confirm"; editable = true; notesOut.add("Free courses are enrolled straight away, with no approval."); notesOut.add("One request is submitted per paid course, each with its own approval."); }
             case "REQUEST_RENEWAL" -> { line(lines, "Certification", pl.get("title")); line(lines, "Expired on", pl.get("expired")); line(lines, "Cost", pl.get("costEur") + " €"); button = "Request renewal"; editable = true; }
             case "CREATE_COURSE" -> { for (String k : List.of("title", "provider", "category", "durationHours", "costEur", "url")) line(lines, switch (k) { case "durationHours" -> "Hours"; case "costEur" -> "Cost (€)"; case "url" -> "Link"; default -> Text.label(k); }, pl.get(k)); button = "Create course"; }
             case "SEND_REPORT" -> { line(lines, "Summary", pl.get("body")); button = "Send to me"; notesOut.add("Delivered to your notifications (and by e-mail if mail is configured)."); }
@@ -412,10 +412,13 @@ public class Actions {
                 String cid = String.valueOf(pl.get("courseId"));
                 var r = s.requests.values().stream().filter(x -> x.employeeId().equals(c.employeeId()) && cid.equals(x.courseId()) && counts(x.state())).findFirst();
                 if (r.isPresent()) return note("Already done: requested as " + r.get().requestId() + ".", base + "/requests/" + r.get().requestId());
+                if (s.assignments.stream().anyMatch(a -> a.employeeId().equals(c.employeeId()) && cid.equals(a.courseId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type())))
+                    return note("Already done: you are enrolled in this course.", base + "/training");
             }
             case "REQUEST_PLAN" -> {
-                boolean all = strings(pl.get("courseIds")).stream().allMatch(cid -> s.requests.values().stream().anyMatch(x -> x.employeeId().equals(c.employeeId()) && cid.equals(x.courseId()) && counts(x.state())));
-                if (all) return note("Already done: every course in the plan is requested.", base + "/requests");
+                boolean all = strings(pl.get("courseIds")).stream().allMatch(cid -> s.requests.values().stream().anyMatch(x -> x.employeeId().equals(c.employeeId()) && cid.equals(x.courseId()) && counts(x.state()))
+                        || s.assignments.stream().anyMatch(a -> a.employeeId().equals(c.employeeId()) && cid.equals(a.courseId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type())));
+                if (all) return note("Already done: you are enrolled in or have requested every course in the plan.", base + "/requests");
             }
             case "REQUEST_RENEWAL" -> { String rid = openRenewal(c, String.valueOf(pl.get("certificationId"))); if (rid != null) return note("Already done: requested as " + rid + ".", base + "/requests/" + rid); }
             case "SET_REMINDER" -> {
@@ -493,16 +496,21 @@ public class Actions {
             }
             case "REQUEST_PLAN" -> {
                 c.require("EMPLOYEE");
-                List<String> done = new ArrayList<>(), failed = new ArrayList<>();
+                List<String> done = new ArrayList<>(), failed = new ArrayList<>(), enrolledIn = new ArrayList<>();
                 for (String cid : strings(pl.get("courseIds"))) {
                     Snapshot s = data.get(); Course course = s.courses.get(cid);
                     if (course == null || !course.orderable() || s.requests.values().stream().anyMatch(x -> x.employeeId().equals(c.employeeId()) && cid.equals(x.courseId()) && counts(x.state()))) { failed.add(course == null ? cid : course.title()); continue; }
+                    if (LearningController.isFree(course)) {
+                        boolean already = s.assignments.stream().anyMatch(a -> a.employeeId().equals(c.employeeId()) && cid.equals(a.courseId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type()));
+                        if (already) failed.add(course.title()); else { learning.enrolFree(c, cid); enrolledIn.add(course.title()); }
+                        continue;
+                    }
                     String just = text != null && !text.isBlank() ? text.strip() : "Part of my learning goal: " + pl.get("topic") + ".";
                     var r = workflow.create(c, "assistant-" + actionId + "-" + cid, new WorkflowController.TrainingRequestBody(cid, null, course.cost() == null ? BigDecimal.ZERO : course.cost(), course.hours() == null ? BigDecimal.ZERO : course.hours(), just, null));
                     done.add(String.valueOf(r.get("id")));
                 }
-                if (done.isEmpty()) throw ApiException.conflict("NOTHING_TO_REQUEST", "None of these courses can be requested any more");
-                out.put("requestIds", done); out.put("skipped", failed); out.put("route", "/employee/requests");
+                if (done.isEmpty() && enrolledIn.isEmpty()) throw ApiException.conflict("NOTHING_TO_REQUEST", "None of these courses can be requested any more");
+                out.put("requestIds", done); out.put("enrolledIn", enrolledIn); out.put("skipped", failed); out.put("route", done.isEmpty() ? "/employee/training" : "/employee/requests");
             }
             case "REQUEST_RENEWAL" -> {
                 c.require("EMPLOYEE");

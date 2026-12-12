@@ -39,6 +39,7 @@ E_, M_, T_, F_ = (login(r) for r in ("EMPLOYEE", "MANAGER", "TRAINING", "FINANCE
 # ---- AT01 assignments and recommendations
 s, courses = call("GET", "/courses?active=true&size=100", T_)
 free = next(c for c in courses["items"] if c["free"]); free2 = [c for c in courses["items"] if c["free"]][3]
+paid = free   # the imported catalogue is all 0 €: a request becomes paid by the cost the employee declares
 s, team = call("GET", "/employees?size=100", M_); direct = team["items"][:2]
 s, a = call("POST", "/assignments", T_, {"courseId": free["id"], "type": "MANDATORY", "targetDate": "2027-01-31", "targets": [{"kind": "EMPLOYEE", "values": [e["id"] for e in direct]}]})
 rec("AT01", "Training bulk mandatory assignment creates one obligation per person", s == 200 and a["created"] == 2, a)
@@ -127,7 +128,7 @@ rec("AT08", "Explicitly linked renewal is registered", s == 200 and rn.get("rene
 notrun("AT08", "Expiry warning/expiry transitions with time advanced", "Boundary logic covered by unit tests; not driven through a time-advanced run end to end")
 
 # ---- AT09 approval chain
-body = {"courseId": free["id"], "costEur": 200, "durationHours": 8, "justification": "smoke paid"}
+body = {"courseId": paid["id"], "costEur": 200, "durationHours": 8, "justification": "smoke paid"}
 s, rq = call("POST", "/training-requests", E_, body); rid = rq["id"]
 rec("AT09", "Paid request starts at the Manager stage", s == 200 and rq["currentStage"] == "MANAGER", rq.get("currentStage"))
 s, x = call("POST", "/approvals", F_, {"requestId": rid, "decision": "APPROVED", "version": rq["version"]})
@@ -139,8 +140,9 @@ for role, tok in (("MANAGER", M_), ("TRAINING", T_), ("FINANCE", F_)):
     if s == 200: ver = d.get("version", ver + 1)
 s, fin = call("GET", f"/training-requests/{rid}", E_)
 rec("AT09", "Request ends APPROVED with three decisions", fin["state"] == "APPROVED" and len(fin["decisions"]) == 3, fin["state"])
-s, rq2 = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 2, "justification": "smoke free"})
-rec("AT09", "Free request needs no Finance stage", s == 200)
+s, x = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 2, "justification": "smoke free"})
+rec("AT09", "A free course is not sent for approval (it is enrolled directly)", s == 422 and x.get("code") == "COURSE_IS_FREE", x.get("code") if isinstance(x, dict) else x)
+s, rq2 = call("POST", "/training-requests", E_, {"courseId": paid["id"], "costEur": 90, "durationHours": 2, "justification": "smoke rejected"})
 s, rj = call("POST", "/approvals", M_, {"requestId": rq2["id"], "decision": "REJECTED", "version": rq2["version"], "comment": "no budget"})
 rec("AT09", "Rejection ends the request", s == 200 and rj["state"] == "REJECTED", rj.get("state"))
 s, st = call("POST", "/approvals", M_, {"requestId": rid, "decision": "APPROVED", "version": 1})
@@ -423,7 +425,7 @@ rec("P2.7", "The audit export is itself audited", s == 200 and any(x["entityId"]
 # ---- Phase 3 (items 3.1-3.6 server side)
 def P3(check, ok, detail=""): rec("P3", check, ok, detail)
 # 3.4 approvals: reason required, comments, bulk approve, SLA, delegation
-s, rq = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 1, "justification": "p3 reject"}); rid3 = rq["id"]
+s, rq = call("POST", "/training-requests", E_, {"courseId": paid["id"], "costEur": 40, "durationHours": 1, "justification": "p3 reject"}); rid3 = rq["id"]
 s, r = call("POST", "/approvals", M_, {"requestId": rid3, "decision": "REJECTED", "version": rq["version"]})
 P3("Rejecting without a reason is refused with a field error", s == 422 and r.get("code") == "REASON_REQUIRED" and "comment" in r.get("fieldErrors", {}), (s, r.get("code") if isinstance(r, dict) else r))
 s, r = call("POST", "/approvals", M_, {"requestId": rid3, "decision": "REJECTED", "version": rq["version"], "comment": "Not aligned with this year's plan"})
@@ -432,7 +434,7 @@ s, g = call("GET", f"/training-requests/{rid3}", E_)
 P3("The requester sees the rejection reason", s == 200 and g["decisions"][-1].get("comment") == "Not aligned with this year's plan", g.get("decisions") if isinstance(g, dict) else g)
 s, nn = call("GET", "/notifications?size=50", E_)
 P3("The rejection notification carries the reason", s == 200 and any(x["type"] == "REQUEST_REJECTED" and "Not aligned" in (x.get("body") or "") for x in nn["items"]), "")
-s, rq = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 1, "justification": "p3 thread"}); rid4 = rq["id"]
+s, rq = call("POST", "/training-requests", E_, {"courseId": paid["id"], "costEur": 40, "durationHours": 1, "justification": "p3 thread"}); rid4 = rq["id"]
 s, c1 = call("POST", f"/training-requests/{rid4}/comments", E_, {"body": "Can this be approved before the audit?"})
 s2, c2 = call("POST", f"/training-requests/{rid4}/comments", M_, {"body": "Looking at it today"})
 s3, lst = call("GET", f"/training-requests/{rid4}/comments", E_)
@@ -452,10 +454,16 @@ s2, r2 = call("GET", "/approvals/sla", M_)
 P3("Training sets the SLA; managers read it", s == 200 and s2 == 200 and r2["days"] == 5, (s, r2))
 s, r = call("PUT", "/approvals/sla", M_, {"days": 2})
 P3("A manager cannot change the SLA", s == 403, s)
-s, b = call("POST", "/approvals/bulk", M_, {"requestIds": [rid4, "R999999"]})
-P3("Bulk approve approves zero-cost requests and reports per item", s == 200 and b["approved"] == 1 and b["failed"] == 1 and b["results"][1]["ok"] is False, b)
-s, rqp = call("POST", "/training-requests", E_, {"courseId": courses["items"][-1]["id"], "costEur": 80, "durationHours": 2, "justification": "paid"}); ridp = rqp["id"]
-s, b = call("POST", "/approvals/bulk", M_, {"requestIds": [ridp]})
+# zero-cost requests now only come from the imported history, so one is added the way the import would
+import subprocess
+PSQL = os.environ.get("KLX_PSQL", "psql -h /tmp -U klx klx").split()
+try:
+    subprocess.run(PSQL + ["-c", "insert into training_request(request_id, employee_id, course_id, request_date, cost_eur, duration_hours, justification, state, current_stage, paid, source) select 'R900001', employee_id, '%s', '2026-12-09', 0, 1, 'history', 'PENDING', 'MANAGER', false, 'IMPORT' from user_account where login = '%s' on conflict do nothing" % (free["id"], USERS["EMPLOYEE"])], check=True, capture_output=True, timeout=20)
+    call("PUT", "/configuration", T_, {"expectedRevision": call("GET", "/configuration", T_)[1]["active"]["revision"]})   # reload the cached data
+    s, b = call("POST", "/approvals/bulk", M_, {"requestIds": ["R900001", "R999999"]})
+    P3("Bulk approve approves zero-cost requests and reports per item", s == 200 and b["approved"] == 1 and b["failed"] == 1 and b["results"][1]["ok"] is False, b)
+except Exception as ex: notrun("P3", "Bulk approve of zero-cost requests", "psql not available: " + str(ex)[:80])
+s, b = call("POST", "/approvals/bulk", M_, {"requestIds": [rid4]})
 P3("Bulk approve refuses requests with a cost", s == 200 and b["approved"] == 0 and b["results"][0]["code"] == "NOT_ZERO_COST", b)
 s, _ = call("POST", "/approvals/bulk", E_, {"requestIds": [rid4]})
 P3("Employees cannot bulk approve", s == 403, s)
@@ -470,8 +478,6 @@ P3("A delegation cannot start in the past", s == 422, s)
 s, d = call("POST", "/delegations", E_, {"delegateId": "x", "from": str(today), "to": str(today)})
 P3("Employees cannot create delegations", s == 403, s)
 # delegation happy path needs a second Manager account; the demo set has one, so the smoke grants the role to the Training user via psql when it is available
-import subprocess
-PSQL = os.environ.get("KLX_PSQL", "psql -h /tmp -U klx klx").split()
 try:
     subprocess.run(PSQL + ["-c", "insert into user_role(user_id, role) select ua.id, 'MANAGER' from user_account ua where ua.login = '%s' on conflict do nothing" % USERS["TRAINING"]], check=True, capture_output=True, timeout=20)
     have_psql = True
@@ -485,7 +491,7 @@ else:
         st, lb = call("POST", "/auth/login", body={"login": USERS["TRAINING"], "password": PW, "role": "MANAGER"}); D_ = lb.get("accessToken") if st == 200 else None
     P3("The delegate must hold the Manager role (candidates list them)", deleg is not None and D_ is not None, (len(cand), bool(deleg)))
     if deleg and D_:
-        s, rq = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 1, "justification": "p3 delegate"}); rid5 = rq["id"]
+        s, rq = call("POST", "/training-requests", E_, {"courseId": paid["id"], "costEur": 40, "durationHours": 1, "justification": "p3 delegate"}); rid5 = rq["id"]
         s, g = call("GET", f"/training-requests/{rid5}", D_)
         P3("Without a delegation the delegate cannot see the request", s == 404, s)
         s, dl = call("POST", "/delegations", M_, {"delegateId": deleg["id"], "from": str(today), "to": str(today + datetime.timedelta(days=5))})
@@ -499,7 +505,7 @@ else:
         s, au = call("GET", "/audit?action=DELEGATION_CREATED&size=5", T_)
         P3("Delegation creation and the decision are audited", s == 200 and au["total"] >= 1, au.get("total"))
         s, rv = call("DELETE", f"/delegations/{dl['id']}", M_)
-        s2, rq = call("POST", "/training-requests", E_, {"courseId": free["id"], "costEur": 0, "durationHours": 1, "justification": "p3 after revoke"})
+        s2, rq = call("POST", "/training-requests", E_, {"courseId": paid["id"], "costEur": 40, "durationHours": 1, "justification": "p3 after revoke"})
         s3, g = call("GET", f"/training-requests/{rq['id']}", D_)
         P3("Revoking ends the delegate's access", s == 200 and s3 == 404, (s, s3))
         subprocess.run(PSQL + ["-c", "delete from user_role where role = 'MANAGER' and user_id in (select id from user_account where login = '%s')" % USERS["TRAINING"]], capture_output=True, timeout=20)
@@ -786,9 +792,14 @@ P4("Preview shows the drafted request and what happens next", s == 200 and pv["p
 s, _ = call("GET", f"/assistant/actions/{act['id']}", M_)
 P4("Another person cannot preview or confirm someone else's action", s == 404 and call("POST", f"/assistant/actions/{act['id']}/confirm", M_)[0] == 404, s)
 s, cf = call("POST", f"/assistant/actions/{act['id']}/confirm", E_, {})
-P4("Confirm goes through the normal request flow", s == 200 and cf["status"] == "CONFIRMED" and cf["result"]["requestId"], cf)
-s, g = call("GET", f"/training-requests/{cf['result']['requestId']}", E_)
-P4("The request exists with the assistant draft and is pending at the manager", s == 200 and g["state"] == "PENDING" and g["currentStage"] == "MANAGER", g.get("state") if isinstance(g, dict) else g)
+if pv["payload"].get("free"):
+    P4("Confirm on a free course enrols straight away, with no request", s == 200 and cf["status"] == "CONFIRMED" and cf["result"].get("enrolled") and call("GET", "/training-requests?size=100", E_)[1]["total"] == before, cf)
+    mine = call("GET", "/assignments?size=100", E_)[1]["items"]
+    P4("The enrolment is in the person's assignments", any(x["courseId"] == pv["payload"]["courseId"] and x["type"] == "VOLUNTARY" for x in mine), len(mine))
+else:
+    P4("Confirm goes through the normal request flow", s == 200 and cf["status"] == "CONFIRMED" and cf["result"]["requestId"], cf)
+    s, g = call("GET", f"/training-requests/{cf['result']['requestId']}", E_)
+    P4("The request exists with the assistant draft and is pending at the manager", s == 200 and g["state"] == "PENDING" and g["currentStage"] == "MANAGER", g.get("state") if isinstance(g, dict) else g)
 s, again = call("POST", f"/assistant/actions/{act['id']}/confirm", E_, {})
 P4("An action cannot be confirmed twice", s == 409 and again["code"] == "ACTION_ALREADY_DECIDED", again)
 s, au = call("GET", "/audit?action=ASSISTANT_ACTION_CONFIRMED&size=5", T_)

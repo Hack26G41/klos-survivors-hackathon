@@ -49,6 +49,14 @@ python3 scripts/smoke.py                   # API acceptance smoke (needs a fresh
 
 `smoke.py` creates assignments, requests and a configuration revision, so run it against a freshly imported database. Reset with `psql -c "drop database klx" -c "create database klx owner klx"` and restart the backend.
 
+Acceptance cases AT01–AT17 (run against a freshly initialised, throw-away database; the report is written to `docs/acceptance/execution-report.md`):
+
+```
+python3 scripts/acceptance.py "$KLX_DATA_DIR" http://localhost:8080 --report docs/acceptance/execution-report.md --exports /path/outside/git
+```
+
+Functional assumptions and import diagnostics: [docs/assumptions.md](docs/assumptions.md).
+
 ## Configuration
 
 | Variable | Purpose | Default |

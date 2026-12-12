@@ -126,7 +126,7 @@ export class AnswerBlocks {
   protected query(route: string): Record<string, string> { const q = route.split('?')[1]; return q ? Object.fromEntries(new URLSearchParams(q)) : {}; }
 }
 
-interface CourseOption { courseId: string; title: string; provider?: string; costEur: number; durationHours: number }
+interface CourseOption { courseId: string; title: string; provider?: string; costEur: number; durationHours: number; free?: boolean; durationKnown?: boolean }
 const CHOOSERS = ['CHOOSE_COURSE', 'CHOOSE_ASSIGNMENT'];
 interface DecisionRow { id: string; person: string; title: string; costEur: number | null; zeroCost: boolean }
 const QUICK_REASONS = ['Needed for my current project', 'Required for my role', 'Part of my development plan'];
@@ -145,7 +145,9 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
         <p class="muted">{{ 'I will not change anything until you confirm.' | tx }}</p>
         @if (pv(); as p) {
           @if (action().kind === 'REQUEST_COURSE') {
-            <dl class="kv"><dt>{{ 'Course' | tx }}</dt><dd>{{ p.payload['title'] }}</dd><dt>{{ 'Cost (€)' | tx }}</dt><dd>{{ p.payload['costEur'] }}</dd><dt>{{ 'Duration (hours)' | tx }}</dt><dd>{{ p.payload['durationHours'] }}</dd></dl>
+            <dl class="kv"><dt>{{ 'Course' | tx }}</dt><dd>{{ p.payload['title'] }}</dd><dt>{{ 'Cost (€)' | tx }}</dt><dd>{{ p.payload['free'] ? ('Free' | tx) : p.payload['costEur'] }}</dd><dt>{{ 'Duration (hours)' | tx }}</dt><dd>{{ p.payload['durationHours'] }}</dd></dl>
+          }
+          @if (action().kind === 'REQUEST_COURSE' && !p.payload['free']) {
             <label class="lbl" [for]="'j' + action().id">{{ 'Justification' | tx }}</label>
             <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
           }
@@ -156,11 +158,11 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
                 <label class="choice" [class.on]="chosen() === o.courseId">
                   <input type="radio" [name]="'c' + action().id" [value]="o.courseId" [checked]="chosen() === o.courseId" (change)="chosen.set(o.courseId)" />
                   <span class="ct">{{ o.title }}</span>
-                  <span class="cm">{{ o.provider }} · {{ +o.costEur > 0 ? (o.costEur + ' €') : ('Free' | tx) }} · {{ '{n} h' | tx: { n: +o.durationHours } }}</span>
+                  <span class="cm">{{ o.provider }} · {{ +o.costEur > 0 ? (o.costEur + ' €') : ('Free' | tx) }} · {{ o.durationKnown === false ? ('Duration not recorded' | tx) : ('{n} h' | tx: { n: +o.durationHours }) }}</span>
                 </label>
               }
             </fieldset>
-            @if (action().kind === 'CHOOSE_COURSE') {
+            @if (action().kind === 'CHOOSE_COURSE' && !chosenFree()) {
               <label class="lbl" [for]="'j' + action().id">{{ 'Justification (optional)' | tx }}</label>
               <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
             }
@@ -182,7 +184,7 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
             <label class="lbl" [for]="'j' + action().id">{{ 'Justification (optional)' | tx }}</label>
             <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
           }
-          @if (p.editable || action().kind === 'REQUEST_COURSE' || action().kind === 'CHOOSE_COURSE') {
+          @if (p.editable || (action().kind === 'REQUEST_COURSE' && !p.payload['free']) || (action().kind === 'CHOOSE_COURSE' && !chosenFree())) {
             <div class="quick" role="group" [attr.aria-label]="'Quick justifications' | tx">@for (r of reasons; track r) { <button ui-button size="sm" variant="ghost" type="button" (click)="just.set(i18n.tx(r))">{{ r | tx }}</button> }</div>
           }
           @if (p.preview; as r) {
@@ -205,7 +207,10 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
           <button ui-button size="sm" variant="ghost" type="button" [disabled]="busy()" (click)="dismiss()">{{ 'Dismiss' | tx }}</button>
         </div>
       } @else if (state() === 'CONFIRMED') {
-        <p>@if (result()['requestIds']) { {{ 'Submitted: {ids}.' | tx: { ids: result()['requestIds'].join(', ') } }} }
+        <p>@if (result()['enrolledIn']?.length) { {{ 'Enrolled in: {names}.' | tx: { names: result()['enrolledIn'].join(', ') } }} }
+          @if (result()['requestIds']?.length) { {{ 'Submitted: {ids}.' | tx: { ids: result()['requestIds'].join(', ') } }} }
+          @else if (result()['enrolledIn']) { }
+          @else if (result()['enrolled']) { {{ 'You are enrolled in “{title}”. It is in My training.' | tx: { title: result()['title'] } }} }
           @else if (action().kind === 'WITHDRAW_REQUEST') { {{ 'Request {id} was withdrawn.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'APPROVE_REQUEST') { {{ 'Request {id} was approved.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'REJECT_REQUEST') { {{ 'Request {id} was rejected.' | tx: { id: result()['requestId'] } }} }
@@ -255,7 +260,9 @@ export class ActionCard implements OnInit {
   protected readonly chosen = signal<string | null>(null);
   protected chooser = () => CHOOSERS.includes(this.action().kind);
   protected options = (): CourseOption[] => (this.pv()?.payload['options'] ?? []) as CourseOption[];
-  protected confirmLabel = () => (this.action().kind === 'OPEN_VIEW' ? 'Open' : this.action().kind === 'CHOOSE_COURSE' ? 'Submit request' : 'Confirm');
+  protected confirmLabel = () => (this.action().kind === 'OPEN_VIEW' ? 'Open' : this.action().kind === 'CHOOSE_COURSE' ? (this.chosenFree() ? 'Enrol' : 'Submit request') : 'Confirm');
+  /** A free course is enrolled straight away, so it needs no justification. */
+  protected chosenFree = (): boolean => !!this.options().find((o) => o.courseId === this.chosen())?.free;
 
   /** Rows the person unticked on a decision card; every listed request starts ticked. */
   private readonly unticked = signal<ReadonlySet<string>>(new Set());

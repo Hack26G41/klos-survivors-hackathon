@@ -98,6 +98,8 @@ public final class Understand {
     private static final Pattern URL = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
 
     // ------------------------------------------------------------------ main entry
+    private static final Pattern COURSE_LENGTH = Pattern.compile("\\b(how many hours|how long (does|is|will)|what is the duration of|duration of|combien d[' ]?heures|combien de temps|quelle est la duree (de|du)|quantas horas|quanto tempo|qual e a duracao (de|do|da))\\b(?!.*\\b(i|my|we|team|spent|j'ai|mes|eu|minhas)\\b)");
+
     public static Parsed parse(String role, String question, Memory mem, LocalDate ref, Set<String> buNames) {
         String q = question == null ? "" : question.strip(); String m = Lang.norm(q); String lang = Lang.detect(q);
         if (m.isBlank()) return null;
@@ -132,6 +134,11 @@ public final class Understand {
         // one's own learning belongs to the Employee role
         if (!role.equals("EMPLOYEE") && m.matches(".*\\b(my|mes|meus|minhas) (own )?(trainings?|courses?|certifications?|learning path|formations?|certificats?|formacoes|formacao|cursos|certificacoes)\\b.*") && !Lang.has(m, "TEAM"))
             return p("SWITCH_ROLE", lang, a("targetRole", "EMPLOYEE"));
+        // "how many hours does X take?" is about that course, whatever words its title contains
+        if (!role.equals("FINANCE") && COURSE_LENGTH.matcher(m).find() && !Lang.has(m, "DEADLINE")) {
+            String topic = topicOf(COURSE_LENGTH.matcher(m).replaceAll(" ").replaceAll("\\b(does|do|is|are|will|take|takes|last|lasts|dure|dura|demora|long)\\b", " "));
+            if (!topic.isEmpty()) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
+        }
         if (role.equals("EMPLOYEE")) return employee(q, m, lang, mem, ref);
         Parsed found = role.equals("MANAGER") ? manager(q, m, lang, mem, ref) : role.equals("TRAINING") ? training(q, m, lang, mem, ref, buNames) : role.equals("FINANCE") ? finance(q, m, lang, mem, ref, buNames) : null;
         List<String> ids = Lang.requestIds(q);   // a request number on its own means "show me that request"
@@ -248,6 +255,9 @@ public final class Understand {
         if (Lang.has(m, "AVAILABLE")) { int mo = monthOf(m); return p("AVAILABILITY", lang, a("month", mo == 0 ? null : mo), "get_team_availability="); }
         if (Lang.has(m, "WHY")) return p("WHY_STATUS", lang, a(), "get_team_compliance=", "get_team_non_compliant_employees=");
         if (!topic.isEmpty() && Lang.has(m, "DETAILS")) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
+        // names, not just a count, when the question is about who is at risk
+        if (m.matches(".*\\b(at[- ]risk|en danger|a risque|em risco)\\b.*") && !Lang.has(m, "OVERDUE") && !m.matches(".*\\b(how many|combien|quantos)\\b.*"))
+            return p("TEAM_AT_RISK", lang, a(), "get_team_at_risk_employees=");
         // overview with the trend since last month
         if (m.matches(".*\\b(how is|how are|comment va|comment vont|como esta|como estao|como vai|team doing|equipe va|equipa)\\b.*") && !Lang.has(m, "OVERDUE") && !Lang.has(m, "DEADLINE"))
             return p("TEAM_STATUS", lang, a(), "get_team_compliance=", "get_team_trend=");

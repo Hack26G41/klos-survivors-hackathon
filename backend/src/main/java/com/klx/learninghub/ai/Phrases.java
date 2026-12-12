@@ -73,6 +73,11 @@ final class Phrases {
         p("“{0}” ({1} people)", "« {0} » ({1} personnes)", "«{0}» ({1} pessoas)");
         p("{0} of {1} people have no mandatory deadline in {2} {3}. Leave and calendars are not in the data, so this only reflects mandatory deadlines.", "{0} personne(s) sur {1} n'ont aucune échéance obligatoire en {2} {3}. Les congés et agendas ne sont pas dans les données : seules les échéances obligatoires sont prises en compte.", "{0} de {1} pessoas não têm nenhum prazo obrigatório em {2} de {3}. Férias e calendários não estão nos dados: só se consideram os prazos obrigatórios.");
         p("{0} managers can receive a delegation.", "{0} managers peuvent recevoir une délégation.", "{0} gestores podem receber uma delegação.");
+        p("Enrol in “{0}”", "S'inscrire à « {0} »", "Inscrever-me em «{0}»");
+        p("It is free, so you can enrol below without approval.", "Il est gratuit : vous pouvez vous inscrire ci-dessous sans approbation.", "É gratuito: pode inscrever-se abaixo sem aprovação.");
+        p("Choose a course to enrol in", "Choisissez un cours auquel vous inscrire", "Escolha um curso para se inscrever");
+        p("They are free: pick one below and you are enrolled straight away, with no approval.", "Ils sont gratuits : choisissez-en un ci-dessous et vous êtes inscrit immédiatement, sans approbation.", "São gratuitos: escolha um abaixo e fica inscrito de imediato, sem aprovação.");
+        p("duration not recorded", "durée non renseignée", "duração não registada");
         // ---- training
         p("Company employee compliance rate (compliant including at risk) is {0}% and the obligation rate {1}%.", "Le taux de conformité des employés de l'entreprise (conformes, à risque inclus) est de {0} % et le taux par obligation de {1} %.", "A taxa de conformidade dos colaboradores da empresa (conformes, incluindo em risco) é de {0}% e a taxa por obrigação de {1}%.");
         p("Compliance by business unit is listed with numerators and denominators; unknown business units appear in an explicit Unknown bucket.", "La conformité par unité est listée avec numérateurs et dénominateurs ; les unités inconnues sont regroupées sous « Unknown ».", "A conformidade por unidade é listada com numeradores e denominadores; as unidades desconhecidas aparecem em «Unknown».");

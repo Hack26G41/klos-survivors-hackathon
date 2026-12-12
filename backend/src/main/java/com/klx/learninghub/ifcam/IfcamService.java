@@ -59,9 +59,11 @@ public class IfcamService {
             LocalDate js = e.intern() != null ? e.intern() : e.entry();
             if (js != null) row.put("JobStartedOn#", FR.format(js));
             row.put("Category", e.category());
-            if (ComplianceEngine.supportedBu(s, e.bu())) row.put("Structures.Structure.ExternalId", s.structure.get(e.bu()));
-            else exceptions.add("UNSUPPORTED_BU:" + id + ":" + e.bu() + ":existing row preserved");
-            row.put("OptionalField4#", piforFor(s, e, exceptions, id));
+            // Unknown BU: PIFOR eligibility cannot be established, so structure and training codes stay as they were (FD 3.4).
+            if (ComplianceEngine.supportedBu(s, e.bu())) {
+                row.put("Structures.Structure.ExternalId", s.structure.get(e.bu()));
+                row.put("OptionalField4#", piforFor(s, e, exceptions, id));
+            } else exceptions.add("UNSUPPORTED_BU:" + id + ":" + e.bu() + ":existing row preserved");
             normalizeDefaults(row);
             row.put("ManagerExternalId#", prev.get("ManagerExternalId#")); // resolved below once the final population is known
             out.add(row);
@@ -204,7 +206,20 @@ public class IfcamService {
         var rows = jdbc.queryForList("""
             select external_id as "externalId", action, field, before_value as "before", after_value as "after" from ifcam_change
             where run_id = ? and (?::text is null or action = ?) and (?::text is null or field = ?) and (?::text is null or external_id = ?) order by id""", run, action, action, field, field, externalId, externalId);
-        return Page.of(new ArrayList<>(rows.stream().map(r -> (Map<String, Object>) r).toList()), page, size);
+        Page<Map<String, Object>> out = Page.of(new ArrayList<>(rows.stream().map(r -> (Map<String, Object>) r).toList()), page, size);
+        out.items().forEach(this::trace);
+        return out;
+    }
+
+    /** Where a directory value comes from: the HR row of the person behind the ExternalId and any movement applied to them. */
+    private void trace(Map<String, Object> change) {
+        String id = (String) change.get("externalId");
+        var hr = id.startsWith("NEW-")
+                ? jdbc.queryForList("select id, source_row from employee where coalesce(nullif(internal_code, ''), external_code) = ? and ifcam_external_id is null", id.substring(4))
+                : jdbc.queryForList("select id, source_row from employee where ifcam_external_id = ?", id);
+        change.put("hrSourceRow", hr.size() == 1 ? hr.get(0).get("source_row") : null);
+        change.put("movements", hr.size() != 1 ? List.of() : jdbc.queryForList(
+                "select movement_id from employee_movement where employee_id = ? and applied order by effective_date, movement_id", String.class, hr.get(0).get("id")));
     }
 
     static String q(String v, char delim) {

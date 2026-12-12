@@ -88,6 +88,8 @@ public class WorkflowController {
             Course course = s.courses.get(b.courseId());
             if (course != null && course.suspended()) throw ApiException.invalid("COURSE_SUSPENDED", "This offer is suspended and cannot be requested");
             if (course == null || !course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course unknown or not active");
+            // Nothing to pay means nothing to approve: a free course is enrolled directly. A declared cost (an exam, an external session) still goes through approval.
+            if (LearningController.isFree(course) && b.costEur().signum() == 0) throw ApiException.invalid("COURSE_IS_FREE", "Free courses need no approval: enrol directly");
         } else {
             String cid = certId != null ? certId : b.certificationId();
             boolean mine = s.certs.stream().anyMatch(x -> x.certId().equals(cid) && x.employeeId().equals(c.employeeId()));
@@ -187,6 +189,12 @@ public class WorkflowController {
         tx.executeWithoutResult(st -> {
             int n = jdbc.update("update training_request set state = ?, current_stage = ?, version = version + 1 where request_id = ? and version = ? and state = 'PENDING'", newState, nextStage, r.requestId(), r.version());
             if (n == 0) throw ApiException.conflict("STALE_VERSION", "The request changed; reload and retry");
+            // The final approval of a course gives the approved assignment (FD 2.9). Voluntary: it never adds a compliance obligation.
+            if (newState.equals("APPROVED") && r.courseId() != null) jdbc.update("""
+                insert into training_assignment(id, employee_id, course_id, type, assigned_date, actor, origin)
+                select ?, ?, ?, 'VOLUNTARY', ?, ?, ? where not exists
+                  (select 1 from training_assignment where employee_id = ? and course_id = ? and state = 'ACTIVE' and type <> 'RECOMMENDED')""",
+                    UUID.randomUUID(), r.employeeId(), r.courseId(), s.config.referenceDate(), c.id() + ":" + c.role(), "REQUEST:" + r.requestId(), r.employeeId(), r.courseId());
             jdbc.update("insert into approval_decision(request_id, sequence, role, decision, decision_date, actor_employee_id, comment, on_behalf_of) values (?,?,?,?,?,?,?,?)",
                     r.requestId(), r.decisions().size() + 1, c.role(), b.decision(), s.config.referenceDate(), c.employeeId(), reason == null || reason.isEmpty() ? null : reason, onBehalf);
             audit.record(c, "REQUEST_" + b.decision(), "training_request", r.requestId(), Map.of("state", r.state(), "stage", r.stage()), Map.of("state", newState, "stage", String.valueOf(nextStage), "comment", String.valueOf(reason), "onBehalfOf", String.valueOf(onBehalf)));

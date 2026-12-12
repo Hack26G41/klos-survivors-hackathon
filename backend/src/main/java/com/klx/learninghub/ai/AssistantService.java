@@ -31,7 +31,7 @@ public class AssistantService {
     static final String NEW_TITLE = "New conversation";
 
     private final JdbcTemplate jdbc; private final ToolGateway tools; private final ChatService chat; private final AuditService audit; private final ScopeService scope;
-    private final DataService data; private final SettingsService settings; private final WorkflowController workflow; private final ReminderController reminders; private final Actions flows;
+    private final DataService data; private final SettingsService settings; private final WorkflowController workflow; private final ReminderController reminders; private final Actions flows; private final com.klx.learninghub.api.LearningController learning;
     private final ExecutorService pool = new ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(16));
     private static final int MAX_STREAMS_PER_USER = 2;
     private static final java.util.regex.Pattern WRITE_CLAIM = java.util.regex.Pattern.compile("\\b(i (have |'ve )?(sent|submitted|requested|approved|reminded|created|enrolled)|has been (sent|submitted|approved|created)|have been (sent|submitted|reminded))\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
@@ -40,7 +40,8 @@ public class AssistantService {
     private final Set<String> stopped = ConcurrentHashMap.newKeySet();
 
     private final Props props;
-    public AssistantService(JdbcTemplate jdbc, ToolGateway tools, ChatService chat, AuditService audit, ScopeService scope, DataService data, SettingsService settings, WorkflowController workflow, ReminderController reminders, Actions flows, Props props) {
+    public AssistantService(JdbcTemplate jdbc, ToolGateway tools, ChatService chat, AuditService audit, ScopeService scope, DataService data, SettingsService settings, WorkflowController workflow, ReminderController reminders, Actions flows, Props props, com.klx.learninghub.api.LearningController learning) {
+        this.learning = learning;
         this.props = props;
         this.jdbc = jdbc; this.tools = tools; this.chat = chat; this.audit = audit; this.scope = scope; this.data = data; this.settings = settings; this.workflow = workflow; this.reminders = reminders; this.flows = flows;
     }
@@ -348,6 +349,9 @@ public class AssistantService {
             Understand.Parsed parsed = mention != null ? null : Understand.parse(c.role(), classify, mem, data.get().config.referenceDate(), buNames());
             String lang = parsed != null ? parsed.lang() : Lang.detect(question);
             Intent.Result intent = mention != null && classify.isBlank() ? new Intent.Result(Intent.Kind.PLAN, List.of()) : Intent.classify(c.role(), classify);
+            // "Everyone is responsible for our security" is a course, not a request about other people
+            if (intent.kind() == Intent.Kind.OUT_OF_SCOPE && Intent.classify(c.role(), withoutCourseTitles(classify)).kind() != Intent.Kind.OUT_OF_SCOPE)
+                intent = new Intent.Result(Intent.Kind.PLAN, Intent.classify(c.role(), withoutCourseTitles(classify)).plan());
             // another person's data is refused even when the rest of the sentence was understood
             boolean outsideUnit = (c.is("MANAGER") || c.is("EMPLOYEE")) && Understand.buIn(Lang.norm(classify), buNames(), classify) != null;   // business units are wider than these roles
             boolean outOfScope = named.outside() || outsideUnit || intent.kind() == Intent.Kind.OUT_OF_SCOPE && (parsed == null || !"SWITCH_ROLE".equals(parsed.intent()));
@@ -610,6 +614,18 @@ public class AssistantService {
     }
     private static List<String[]> financeDefault() { return List.of(new String[]{"get_pending_approvals", null}, new String[]{"get_budget_status", null}); }
 
+    /** The question without the catalogue titles it names: quoted ones, and unquoted ones long enough to be unmistakable. */
+    private String withoutCourseTitles(String question) {
+        String out = question;
+        for (var course : data.get().courses.values()) {
+            String title = course.title() == null ? "" : course.title().strip();
+            if (title.isEmpty()) continue;
+            for (String quoted : new String[]{"“" + title + "”", "\"" + title + "\"", "« " + title + " »", "«" + title + "»"}) out = out.replace(quoted, " ");
+            if (title.split("\\s+").length >= 4) out = out.replaceAll("(?iu)" + java.util.regex.Pattern.quote(title), " ");
+        }
+        return out;
+    }
+
     private static String scopeNote(String role) {
         return role.equals("MANAGER") ? "I can only show you and your direct reports, not people or units outside your team. Here is your team:"
                 : "I can only show your own training data, not other people's. Here is yours:";
@@ -664,9 +680,13 @@ public class AssistantService {
             }
             if (options.size() == 1) {
                 Map<String, Object> pl = new LinkedHashMap<>(options.get(0)); pl.put("justification", "I would like to take “" + pl.get("title") + "”.");
-                out.add(Map.of("kind", "REQUEST_COURSE", "title", Msg.f(lang, "Request “{0}”", pl.get("title")), "payload", pl, "hint", Msg.f(lang, "You can request it below.")));
+                boolean free = Boolean.TRUE.equals(pl.get("free"));
+                out.add(Map.of("kind", "REQUEST_COURSE", "title", free ? Msg.f(lang, "Enrol in “{0}”", pl.get("title")) : Msg.f(lang, "Request “{0}”", pl.get("title")), "payload", pl,
+                        "hint", free ? Msg.f(lang, "It is free, so you can enrol below without approval.") : Msg.f(lang, "You can request it below.")));
             } else if (options.size() > 1) {
-                out.add(Map.of("kind", "CHOOSE_COURSE", "title", Msg.f(lang, "Choose a course to request"), "payload", Map.of("options", options), "hint", Msg.f(lang, "Pick the one you want below and I will submit the request.")));
+                boolean allFree = options.stream().allMatch(o -> Boolean.TRUE.equals(o.get("free")));
+                out.add(Map.of("kind", "CHOOSE_COURSE", "title", allFree ? Msg.f(lang, "Choose a course to enrol in") : Msg.f(lang, "Choose a course to request"), "payload", Map.of("options", options),
+                        "hint", allFree ? Msg.f(lang, "They are free: pick one below and you are enrolled straight away, with no approval.") : Msg.f(lang, "Pick the one you want below and I will submit the request.")));
             } else {
                 out.add(Map.of("kind", "OPEN_VIEW", "title", Msg.f(lang, "Open my requests"), "payload", Map.of("route", "/employee/requests"), "hint", Msg.f(lang, "You already have a request for each of them ({0}).", l.stream().map(o -> openRequestId(s, c, String.valueOf(((Map<String, Object>) o).get("id")))).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", ")))));
             }
@@ -678,10 +698,11 @@ public class AssistantService {
                 Course course = "TRAINING".equals(ob.get("kind")) && ob.get("refId") != null ? s.courses.get(String.valueOf(ob.get("refId"))) : null;
                 if (course == null || !course.orderable()) continue;
                 boolean already = s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && Actions.counts(r.state()));
-                if (already) continue;
+                if (already || enrolled(s, c, course)) continue;
                 Map<String, Object> pl = new LinkedHashMap<>(); pl.put("courseId", course.courseId()); pl.put("title", course.title()); pl.put("costEur", course.cost() == null ? BigDecimal.ZERO : course.cost());
+                pl.put("free", com.klx.learninghub.api.LearningController.isFree(course));
                 pl.put("durationHours", course.hours() == null ? BigDecimal.ZERO : course.hours().setScale(2, java.math.RoundingMode.HALF_UP)); pl.put("justification", "Mandatory training: " + course.title() + (ob.get("deadline") == null ? "" : " (due " + ob.get("deadline") + ")"));
-                out.add(Map.of("kind", "REQUEST_COURSE", "title", Msg.f(lang, "Request “{0}”", course.title()), "payload", pl));
+                out.add(Map.of("kind", "REQUEST_COURSE", "title", Boolean.TRUE.equals(pl.get("free")) ? Msg.f(lang, "Enrol in “{0}”", course.title()) : Msg.f(lang, "Request “{0}”", course.title()), "payload", pl));
                 break;
             }
         }
@@ -712,7 +733,13 @@ public class AssistantService {
 
     static final int MAX_COURSE_CHOICES = 10;
 
+    /** Already enrolled in, or already assigned, so there is nothing to ask for. */
+    private static boolean enrolled(Snapshot s, Caller c, Course course) {
+        return s.assignments.stream().anyMatch(a -> a.employeeId().equals(c.employeeId()) && course.courseId().equals(a.courseId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type()));
+    }
+
     private static boolean hasOpenRequest(Snapshot s, Caller c, Course course) {
+        if (com.klx.learninghub.api.LearningController.isFree(course) && enrolled(s, c, course)) return true;
         return s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && Actions.counts(r.state()));
     }
 
@@ -724,6 +751,8 @@ public class AssistantService {
         Map<String, Object> o = new LinkedHashMap<>(); o.put("courseId", course.courseId()); o.put("title", course.title()); o.put("provider", course.provider());
         o.put("costEur", course.cost() == null ? BigDecimal.ZERO : course.cost());
         o.put("durationHours", course.hours() == null ? BigDecimal.ZERO : course.hours().setScale(2, java.math.RoundingMode.HALF_UP));
+        o.put("free", com.klx.learninghub.api.LearningController.isFree(course));
+        o.put("durationKnown", course.hours() != null);   // a missing duration is shown as missing, not as 0 h
         return o;
     }
 
@@ -746,9 +775,13 @@ public class AssistantService {
         switch ((String) a.get("kind")) {
             case "REQUEST_COURSE" -> {
                 BigDecimal cost = new BigDecimal(String.valueOf(pl.get("costEur")));
-                out.put("notes", List.of(cost.signum() > 0 ? "This request costs " + cost.toPlainString() + " € and needs your manager, Training and Finance to approve it." : "This request is free and needs your manager and Training to approve it.", "Nothing is submitted until you confirm."));
+                Course course = data.get().courses.get(String.valueOf(pl.get("courseId")));
+                boolean free = com.klx.learninghub.api.LearningController.isFree(course);
+                pl.put("free", free);
+                if (free) out.put("button", "Enrol");
+                out.put("notes", List.of(free ? "This course is free: you are enrolled straight away, with no approval." : "This request costs " + cost.toPlainString() + " € and needs your manager, Training and Finance to approve it.", "Nothing is submitted until you confirm."));
             }
-            case "CHOOSE_COURSE" -> out.put("notes", List.of("Free courses need your manager and Training to approve them; paid courses also need Finance.", "Nothing is submitted until you choose a course and confirm."));
+            case "CHOOSE_COURSE" -> out.put("notes", List.of("Free courses are enrolled straight away, with no approval; paid ones need your manager, Training and Finance.", "Nothing is submitted until you choose a course and confirm."));
             case "REMIND_PEOPLE" -> {
                 List<String> ids = (List<String>) pl.get("employeeIds");
                 Map<String, Object> pv = reminders.bulk(c, new ReminderController.BulkBody("PREVIEW", ids));
@@ -784,12 +817,15 @@ public class AssistantService {
         try {
             switch ((String) a.get("kind")) {
                 case "REQUEST_COURSE" -> {
+                    Course course = data.get().courses.get(String.valueOf(pl.get("courseId")));
+                    if (com.klx.learninghub.api.LearningController.isFree(course)) { enrolled(c, course, result); break; }
                     String just = body != null && body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : String.valueOf(pl.get("justification"));
                     var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(String.valueOf(pl.get("courseId")), null, new BigDecimal(String.valueOf(pl.get("costEur"))), new BigDecimal(String.valueOf(pl.get("durationHours"))), just, null));
                     result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id")); result.put("nextApprover", "MANAGER"); result.put("expectedDays", workflow.slaDays());
                 }
                 case "CHOOSE_COURSE" -> {
                     Course course = data.get().courses.get(body.courseId());   // precheck guarantees a listed, still-orderable course
+                    if (com.klx.learninghub.api.LearningController.isFree(course)) { enrolled(c, course, result); break; }
                     String just = body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : "I would like to take “" + course.title() + "”.";
                     Map<String, Object> o = courseOption(course);
                     var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(course.courseId(), null, (BigDecimal) o.get("costEur"), (BigDecimal) o.get("durationHours"), just, null));
@@ -844,6 +880,11 @@ public class AssistantService {
         return chosen;
     }
 
+    private void enrolled(Caller c, Course course, Map<String, Object> result) {
+        var e = learning.enrolFree(c, course.courseId());
+        result.put("enrolled", true); result.put("courseId", course.courseId()); result.put("title", course.title()); result.put("enrolmentId", e.get("id")); result.put("route", "/employee/training");
+    }
+
     /** Re-validates just before the write, so a stale proposal cannot duplicate a request or reach a different audience than the one previewed. */
     @SuppressWarnings("unchecked")
     private void precheck(Caller c, Map<String, Object> a, ConfirmBody body) {
@@ -856,7 +897,10 @@ public class AssistantService {
             if (course == null || !course.orderable()) throw ApiException.conflict("COURSE_NOT_AVAILABLE", "This course can no longer be requested");
             Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state not in ('REJECTED','WITHDRAWN')", Integer.class, c.employeeId(), chosen);
             if (open != null && open > 0) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "REQUEST_ALREADY_EXISTS", "You already have a request for this course", Map.of("route", "/employee/requests"));
+            if (com.klx.learninghub.api.LearningController.isFree(course) && enrolled(data.get(), c, course)) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "ALREADY_ENROLLED", "You are already enrolled in this course", Map.of("route", "/employee/training"));
         } else if ("REQUEST_COURSE".equals(a.get("kind"))) {
+            Course course = data.get().courses.get(String.valueOf(pl.get("courseId")));
+            if (com.klx.learninghub.api.LearningController.isFree(course) && enrolled(data.get(), c, course)) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "ALREADY_ENROLLED", "You are already enrolled in this course", Map.of("route", "/employee/training"));
             Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state not in ('REJECTED','WITHDRAWN')", Integer.class, c.employeeId(), String.valueOf(pl.get("courseId")));
             if (open != null && open > 0) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "REQUEST_ALREADY_EXISTS", "You already have a request for this course", Map.of("route", "/employee/requests"));
         } else if ("REMIND_PEOPLE".equals(a.get("kind")) && ((List<String>) pl.get("employeeIds")).isEmpty() && pl.get("expectedCount") != null) {

@@ -49,6 +49,7 @@ const CODE_TEXT: Record<string, string> = {
   COURSE_INACTIVE: 'This course is not active.',
   COURSE_NOT_FREE: 'Only free courses allow direct enrolment. Submit a training request instead.',
   ALREADY_ENROLLED: 'You are already enrolled in this course.',
+  COURSE_IS_FREE: 'This course is free: enrol directly, no approval is needed.',
   STALE_VERSION: 'This item changed while you were editing. Reload it and try again.',
   STALE_REVISION: 'The configuration changed. Reload and try again.',
   APPROVAL_STAGE_MISMATCH: 'This request is not at your approval stage.',

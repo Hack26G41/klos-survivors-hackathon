@@ -62,7 +62,7 @@ export class Compliance {
 /* ------------------------------------------------------------- Analytics */
 @Component({
   selector: 'app-analytics',
-  imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Button, DecimalPipe],
+  imports: [Tx, PageFrame, Panel, Kpi, KpiGrid, Bars, Grid, Input, Select, Button, DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="title()" subtitle="Rates count 'at risk' as compliant, as defined in the spec, and show the split. Unavailable values are N/A, never zero." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -70,6 +70,10 @@ export class Compliance {
       <div class="row">
         <ui-input label="From" type="date" [(value)]="from" [error]="rangeError()['from'] ?? ''" />
         <ui-input label="To" type="date" [(value)]="to" [error]="rangeError()['to'] ?? ''" />
+        <ui-select label="Business unit" [options]="buOptions()" [(value)]="bu" />
+        <ui-select label="Internal or external" [options]="categoryOptions" [(value)]="category" />
+        <ui-input label="Find an employee" type="search" icon="search" [(value)]="term" />
+        <ui-select label="Employee" [options]="peopleOptions()" [(value)]="employee" />
         <button ui-button variant="primary" (click)="apply()">{{ 'Apply' | tx }}</button>
       </div>
       @if (q.data(); as k) {
@@ -99,8 +103,14 @@ export class Compliance {
 export class Analytics {
   private readonly api = inject(Api); private readonly auth = inject(Auth);
   protected readonly from = signal(''); protected readonly to = signal('');
-  private readonly applied = signal({ from: '', to: '' });
-  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/kpis', { from: this.applied().from, to: this.applied().to }));
+  protected readonly bu = signal(''); protected readonly category = signal(''); protected readonly employee = signal(''); protected readonly term = signal('');
+  private readonly applied = signal({ from: '', to: '', businessUnit: '', category: '', employeeId: '' });
+  protected readonly q = new Query(() => this.api.get<Record<string, any>>('/kpis', this.applied()));
+  private readonly org = new Query(() => this.api.get<{ businessUnits: { name: string }[] }>('/organization'));
+  private readonly people = new Query(() => this.api.get<PageOf<Row>>('/employees', { q: this.term().trim(), activeOnly: true, size: 50 }));
+  protected readonly categoryOptions = [{ value: '', label: 'Everyone' }, { value: 'KLx_Int', label: 'Internal' }, { value: 'KLx_Ext', label: 'External' }];
+  protected readonly buOptions = computed(() => [{ value: '', label: 'All business units' }, ...(this.org.data()?.businessUnits ?? []).filter((b) => b.name !== 'Unknown').map((b) => ({ value: b.name, label: b.name }))]);
+  protected readonly peopleOptions = computed(() => [{ value: '', label: 'Everyone' }, ...(this.people.data()?.items ?? []).map((e) => ({ value: String(e['id']), label: String(e['name']) }))]);
   protected readonly title = computed(() => (this.auth.role() === 'TRAINING' ? 'Executive view' : 'Team analytics'));
   protected readonly buCols: GridCol[] = [
     { key: 'businessUnit', label: 'Business unit', sortable: true }, { key: 'activeEmployees', label: 'Active', kind: 'num', align: 'end' },
@@ -123,6 +133,6 @@ export class Analytics {
   protected nd(v: any): string { return v && v.available ? `${v.numerator} / ${v.denominator}` : 'Not available'; }
   protected download(): void { void this.api.download('/reports/learning', 'learning.csv', { from: this.from(), to: this.to() }); }
   protected readonly rangeError = computed(() => validateDateRange(this.from(), this.to()));
-  protected apply(): void { if (Object.keys(this.rangeError()).length) return; this.applied.set({ from: this.from(), to: this.to() }); }
+  protected apply(): void { if (Object.keys(this.rangeError()).length) return; this.applied.set({ from: this.from(), to: this.to(), businessUnit: this.bu(), category: this.category(), employeeId: this.employee() }); }
 }
 void Select;
