@@ -30,7 +30,10 @@ services:
       backend:
         condition: service_healthy
     ports: !override
-      - "127.0.0.1:${KLX_WEB_PORT:-4200}:8080"
+      # Azure deployments publish the edge on all VM interfaces so the
+      # frontend can be reached through the VM's public IP. Keep the bind
+      # address configurable for private/tunnel-only environments.
+      - "${KLX_WEB_BIND:-0.0.0.0}:${KLX_WEB_PORT:-4200}:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/login"]
       interval: 5s
