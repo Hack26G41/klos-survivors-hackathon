@@ -3,7 +3,7 @@ name: Learning Hub CI and Azure deployment
 on:
   pull_request:
   push:
-    branches: [main, feat/improved-ai-assistant]
+    branches: [main, feat/improved-ai-assistant, wip/assistant-phase1-fixes]
   workflow_dispatch:
 
 permissions:
@@ -60,7 +60,7 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/improved-ai-assistant')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/improved-ai-assistant' || github.ref == 'refs/heads/wip/assistant-phase1-fixes')
     runs-on: [self-hosted, Linux, X64, klx-azure]
     timeout-minutes: 20
     environment: azure
