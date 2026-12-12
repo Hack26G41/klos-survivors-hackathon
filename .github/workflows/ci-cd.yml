@@ -5,6 +5,11 @@ on:
   push:
     branches: [main, feat/improved-ai-assistant, wip/assistant-phase1-fixes]
   workflow_dispatch:
+    inputs:
+      reset_database:
+        description: Reset the Azure database to the organiser's baseline before deploying (deletes all test data; a private copy is kept on the VM)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,6 +89,9 @@ jobs:
           bash infrastructure/azure/init-config.sh
           bash infrastructure/azure/stage-initial-seed.sh
       - name: Deploy to the Azure VM and verify health
+        env:
+          # true only for a manual run with "Reset the database" ticked.
+          KLX_RESET_BASELINE: ${{ github.event_name == 'workflow_dispatch' && inputs.reset_database }}
         run: |
           cd "$RUNNER_TEMP/klx-images"
           sha256sum --check images.sha256
@@ -92,4 +100,6 @@ jobs:
           docker tag klx-frontend:ci "klx-frontend:sha-$GITHUB_SHA"
           export KLX_BACKEND_IMAGE="klx-backend:sha-$GITHUB_SHA"
           export KLX_FRONTEND_IMAGE="klx-frontend:sha-$GITHUB_SHA"
+          # Does nothing unless KLX_RESET_BASELINE is true.
+          bash "$GITHUB_WORKSPACE/infrastructure/azure/reset-baseline.sh"
           bash "$GITHUB_WORKSPACE/infrastructure/azure/deploy.sh"
