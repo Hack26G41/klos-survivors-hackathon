@@ -14,12 +14,21 @@ Command line equivalent: `gh workflow run ci-cd.yml --ref main -f reset_database
 
 [`reset-baseline.sh`](../infrastructure/azure/reset-baseline.sh) runs on the VM before [`deploy.sh`](../infrastructure/azure/deploy.sh):
 
-1. Restores the VM's initial backup (`initial.dump`) into a separate database, `klx_baseline`.
+1. Restores the clean baseline backup (`baseline.dump`, see below) into a separate database, `klx_baseline`. Until one is staged it falls back to the VM's first backup (`initial.dump`), which does not pass the check below: it was taken after the app had been used.
 2. Checks it against [`baseline-expected.txt`](../infrastructure/azure/baseline-expected.txt): the row count of every table, requests by state and stage, and assignments by type and state, taken from a fresh load of the organiser's files. It contains counts only, no personal data. Any request, approval, enrolment, onboarding, career path, course draft, notification or assistant action changes a count. If the backup does not match, the job stops and prints the differences. The live database and the running app are not touched.
 3. Saves a private copy of the live database in `~/klx-learning-hub/backups` on the VM (the last 3 are kept).
 4. Stops the app and replaces the live database with `klx_baseline`. `deploy.sh` then starts the app, and its migrations bring the schema up to date.
 
 Tables whose size depends on the app version or on start-ups (migration history, audit and import logs, the compliance cache, sessions) are not compared.
+
+## The clean baseline backup on the VM
+
+`baseline.dump` is a fresh load of the organiser's files. It reaches the VM the same way as the first backup: encrypted to the VM's own transfer key, so only that VM can read it.
+
+1. While none is staged, every deploy prints the VM's public key in the "Configure the VM" step.
+2. Load the organiser's files into an empty database, check `baseline-fingerprint.sql` against `baseline-expected.txt`, and dump it (`pg_dump -Fc --no-owner --no-acl --exclude-table-data=public.user_session`).
+3. `infrastructure/azure/encrypt-baseline.sh baseline.dump vm-public.pem out/` writes the two files to send.
+4. Attach them to a release tagged `azure-db-baseline`. The next deploy decrypts and stages the backup ([`stage-baseline.sh`](../infrastructure/azure/stage-baseline.sh)); then delete the release. The backup stays on the VM for later resets.
 
 ## What a reset keeps and removes
 
