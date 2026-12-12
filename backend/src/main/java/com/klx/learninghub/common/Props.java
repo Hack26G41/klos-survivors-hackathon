@@ -22,4 +22,6 @@ public class Props {
     @Value("${klx.demo.finance}") public String demoFinance;
     @Value("${klx.ai.enabled}") public boolean aiEnabled;
     @Value("${klx.ai.timeout-seconds}") public int aiTimeout;
+    @Value("${klx.ai.openai.api-key}") public String openAiApiKey = "";
+    @Value("${klx.ai.openai.model}") public String openAiModel;
 }

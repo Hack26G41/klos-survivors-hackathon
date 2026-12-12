@@ -64,6 +64,7 @@ public class WorkflowController {
     }
 
     public record TrainingRequestBody(String courseId, String certificationId, BigDecimal costEur, BigDecimal durationHours, String justification, String costCenter) {}
+    public record CatalogueRequestBody(String courseId) {}
 
     @PostMapping("/training-requests")
     public Map<String, Object> create(Caller c, @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestBody TrainingRequestBody b) {
@@ -71,7 +72,20 @@ public class WorkflowController {
         return idem.run(c, "request", key, b, () -> createRequest(c, b, null));
     }
 
-    Map<String, Object> createRequest(Caller c, TrainingRequestBody b, String certId) {
+    @PostMapping("/training-requests/catalogue")
+    public synchronized Map<String, Object> createCatalogueRequest(Caller c, @RequestHeader("Idempotency-Key") String key,
+                                                                   @RequestBody CatalogueRequestBody body) {
+        c.require("EMPLOYEE");
+        return idem.run(c, "catalogue-request", key, body, () -> {
+            Course course = requireActiveCourse(data.get(), body.courseId());
+            return createRequest(c, new TrainingRequestBody(course.courseId(), null,
+                    Objects.requireNonNullElse(course.cost(), BigDecimal.ZERO),
+                    Objects.requireNonNullElse(course.hours(), BigDecimal.ZERO),
+                    "Submitted from a course card in the Learning Hub Assistant.", null), null);
+        });
+    }
+
+    synchronized Map<String, Object> createRequest(Caller c, TrainingRequestBody b, String certId) {
         Map<String, String> f = new LinkedHashMap<>();
         boolean hasCourse = b.courseId() != null && !b.courseId().isBlank(), hasCert = certId != null || (b.certificationId() != null && !b.certificationId().isBlank());
         if (hasCourse == hasCert) f.put("courseId", "Provide exactly one of courseId or certificationId");
@@ -81,8 +95,7 @@ public class WorkflowController {
         if (!f.isEmpty()) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "Request is invalid", f);
         Snapshot s = data.get();
         if (hasCourse) {
-            Course course = s.courses.get(b.courseId());
-            if (course == null || !course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course unknown or not active");
+            requireActiveCourse(s, b.courseId());
         } else {
             String cid = certId != null ? certId : b.certificationId();
             boolean mine = s.certs.stream().anyMatch(x -> x.certId().equals(cid) && x.employeeId().equals(c.employeeId()));
@@ -102,7 +115,13 @@ public class WorkflowController {
         return Views.request(data.get().requests.get(rid), data.get(), false);
     }
 
-    private synchronized String nextRequestId() {
+    private static Course requireActiveCourse(Snapshot snapshot, String courseId) {
+        Course course = courseId == null ? null : snapshot.courses.get(courseId);
+        if (course == null || !course.active()) throw ApiException.invalid("COURSE_INACTIVE", "Course unknown or not active");
+        return course;
+    }
+
+    private String nextRequestId() {
         Integer n = jdbc.queryForObject("select coalesce(max(substr(request_id,2)::int),0)+1 from training_request where request_id ~ '^R[0-9]+$'", Integer.class);
         return String.format("R%03d", n);
     }

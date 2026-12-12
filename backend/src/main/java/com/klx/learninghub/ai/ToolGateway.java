@@ -9,9 +9,12 @@ import com.klx.learninghub.security.Caller;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Typed, read-only tools (docs/architecture/mcp-tools.json). The REST controllers, the chat agents and the /mcp
@@ -20,7 +23,12 @@ import java.util.function.Function;
  */
 @Service
 public class ToolGateway {
-    public record ToolResult(LocalDate referenceDate, String availability, List<String> evidenceIds, Object data, String summary) {}
+    public record ToolResult(LocalDate referenceDate, String availability, List<String> evidenceIds, Object data,
+                             String summary, Integer total) {
+        public ToolResult(LocalDate referenceDate, String availability, List<String> evidenceIds, Object data, String summary) {
+            this(referenceDate, availability, evidenceIds, data, summary, null);
+        }
+    }
     record Tool(String name, String description, List<String> roles, Function<Ctx, ToolResult> fn) {}
     record Ctx(Caller c, Snapshot s, ComplianceResult cr, Set<UUID> vis, Map<String, Object> args) {
         int limit() { Object l = args.get("limit"); int v = l instanceof Number n ? n.intValue() : 10; if (v < 1 || v > 50) throw ApiException.bad("INVALID_INPUT", "limit must be 1..50"); return v; }
@@ -57,10 +65,17 @@ public class ToolGateway {
             d.put("compliant", st == null ? 0 : st.compliant()); d.put("atRisk", st == null ? 0 : st.atRisk()); d.put("nonCompliant", st == null ? 0 : st.nonCompliant());
             return ok(x, d, "Your overall status is " + d.get("status") + " with " + d.get("compliant") + " compliant, " + d.get("atRisk") + " at risk and " + d.get("nonCompliant") + " non-compliant obligations.", List.of("employee:" + x.c().employeeId()));
         });
-        reg("get_my_pending_training", "Own incomplete mandatory training.", List.of("EMPLOYEE"), x -> {
+        reg("get_my_pending_training", "Own incomplete mandatory training. Set query to at_risk for training in the official deadline warning window.", List.of("EMPLOYEE"), x -> {
+            if ("at_risk".equalsIgnoreCase(x.str("query"))) return atRiskTraining(x);
             List<String> ev = new ArrayList<>();
             var l = obls(x, o -> o.kind().equals("TRAINING") && !"COMPLETED".equals(o.trainingStatus()), BY_DEADLINE, x.limit(), ev);
-            return ok(x, l, l.isEmpty() ? "You have no pending mandatory training." : "You have pending mandatory training; the first is \"" + l.get(0).get("title") + "\" due " + l.get(0).get("deadline") + " (" + l.get(0).get("compliance") + ").", ev);
+            if (l.isEmpty()) return ok(x, l, "You have no pending mandatory training.", ev);
+
+            String pending = l.stream().map(row -> {
+                String title = "\"" + row.get("title") + "\"";
+                return row.get("deadline") == null ? title : title + " (due " + row.get("deadline") + ")";
+            }).collect(Collectors.joining(", "));
+            return ok(x, l, "Your pending mandatory training includes " + pending + ".", ev);
         });
         reg("get_my_next_deadline", "Own next dated pending obligation.", List.of("EMPLOYEE"), x -> {
             LocalDate ref = x.s().config.referenceDate(); List<String> ev = new ArrayList<>();
@@ -77,7 +92,8 @@ public class ToolGateway {
             var l = obls(x, o -> true, BY_DEADLINE, x.limit(), ev);
             return ok(x, Map.of("status", st == null ? "NOT_APPLICABLE" : st.status(), "obligations", l), "Your official compliance status is " + (st == null ? "NOT_APPLICABLE" : st.status()) + ".", ev);
         });
-        reg("get_my_certifications", "Own certification records.", List.of("EMPLOYEE"), x -> {
+        reg("get_my_certifications", "Own certification records. Set query to at_risk for certifications in the official expiry warning window.", List.of("EMPLOYEE"), x -> {
+            if ("at_risk".equalsIgnoreCase(x.str("query"))) return atRiskCertifications(x);
             var l = x.s().certs.stream().filter(k -> k.employeeId().equals(x.c().employeeId())).limit(x.limit()).map(k -> Views.cert(k, x.s())).toList();
             return ok(x, l, "You have " + l.size() + " certification record(s).", l.stream().map(m -> "certification:" + m.get("id")).toList());
         });
@@ -118,11 +134,11 @@ public class ToolGateway {
         reg("get_training_kpis", "Authorized defined KPIs and coverage.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> k));
         reg("get_training_hours", "Authorized total and average observed hours.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> Map.of("totalHours", k.get("totalHours"), "averageHours", k.get("averageHours"))));
         reg("get_training_request_statistics", "Authorized request and implementation metrics.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> Map.of("trainingRequests", k.get("trainingRequests"), "approvedRequests", k.get("approvedRequests"), "implementedTrainings", k.get("implementedTrainings"), "implementationRate", k.get("implementationRate"))));
-        reg("search_training_catalogue", "Search active authorized catalogue.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
-            String q = x.str("query") == null ? "" : x.str("query").toLowerCase();
-            var l = x.s().courses.values().stream().filter(c -> c.active() && (q.isEmpty() || String.valueOf(c.title()).toLowerCase().contains(q) || String.valueOf(c.category()).toLowerCase().contains(q))).limit(x.limit()).map(Views::course).toList();
-            return ok(x, l, "Found " + l.size() + " matching active course(s).", l.stream().map(m -> "course:" + m.get("id")).toList());
-        });
+        reg("search_training_catalogue", "Search active catalogue courses by title, topic or course ID for skill development suggestions.",
+                List.of("EMPLOYEE", "MANAGER", "TRAINING"), this::searchCatalogue);
+        reg("search_paid_training_catalogue",
+                "List or count active paid courses with a known positive price in EUR. The optional query filters by topic.",
+                List.of("EMPLOYEE", "MANAGER", "TRAINING"), this::paidCatalogue);
         reg("get_course_details", "Read one authorized active course.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
             Course c = x.str("courseId") == null ? null : x.s().courses.get(x.str("courseId"));
             if (c == null || !c.active()) throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "RESOURCE_NOT_VISIBLE", "Course not visible");
@@ -156,6 +172,109 @@ public class ToolGateway {
         });
     }
 
+    private ToolResult searchCatalogue(Ctx x) {
+        var matches = CatalogueSearch.matches(x.s().courses.values().stream(),
+                new CatalogueSearch.Query(x.str("query"), x.str("price"),
+                        x.args().get("maxHours") instanceof Number number ? new BigDecimal(number.toString()) : null,
+                        Boolean.TRUE.equals(x.args().get("hoursExclusive"))));
+        var shown = matches.stream().limit(x.limit()).map(Views::course).toList();
+        int total = matches.size();
+        String summary = switch (total) {
+            case 0 -> "I found no active courses matching that topic.";
+            case 1 -> "I found one matching course in the catalogue.";
+            default -> "I found " + total + " matching courses in the catalogue."
+                    + (shown.size() < total ? " Here are " + shown.size() + " to start." : "");
+        };
+        return new ToolResult(x.s().config.referenceDate(), "AVAILABLE",
+                shown.stream().map(course -> "course:" + course.get("id")).toList(), shown, summary, total);
+    }
+
+    boolean hasActiveCourseTitle(Caller caller, String title) {
+        caller.require("EMPLOYEE", "MANAGER", "TRAINING");
+        String normalized = CatalogueSearch.normalize(title);
+        return !normalized.isEmpty() && data.get().courses.values().stream().filter(Course::active)
+                .anyMatch(course -> CatalogueSearch.normalize(course.title()).equals(normalized));
+    }
+
+    private Stream<Course> matchingActiveCourses(Ctx x) {
+        String query = Objects.toString(x.str("query"), "").strip().toLowerCase(Locale.ROOT);
+        return x.s().courses.values().stream()
+                .filter(Course::active)
+                .filter(c -> query.isEmpty()
+                        || c.courseId().equalsIgnoreCase(query)
+                        || Objects.toString(c.title(), "").toLowerCase(Locale.ROOT).contains(query)
+                        || Objects.toString(c.category(), "").toLowerCase(Locale.ROOT).contains(query));
+    }
+
+    private ToolResult paidCatalogue(Ctx x) {
+        int limit = x.limit();
+        List<Course> matches = matchingActiveCourses(x)
+                .filter(course -> course.cost() != null && course.cost().signum() > 0)
+                .toList();
+        if (matches.isEmpty()) {
+            return ok(x, Map.of("total", 0, "items", List.of()), "No active paid courses found.", List.of());
+        }
+
+        List<Course> shown = matches.subList(0, Math.min(matches.size(), limit));
+        var records = shown.stream().map(Views::course).toList();
+        var evidence = shown.stream().map(course -> "course:" + course.courseId()).toList();
+        String details = shown.stream()
+                .map(course -> "\"" + Objects.toString(course.title(), course.courseId()) + "\" (EUR "
+                        + course.cost().stripTrailingZeros().toPlainString() + ")")
+                .collect(Collectors.joining(", "));
+        String courseLabel = matches.size() == 1 ? "course" : "courses";
+        String summary = "Found " + matches.size() + " active paid " + courseLabel + ". ";
+        if (matches.size() > shown.size()) summary += "Showing the first " + shown.size() + ". ";
+        return ok(x, Map.of("total", matches.size(), "items", records), summary + details + ".", evidence);
+    }
+
+    private List<Obligation> ownAtRiskObligations(Ctx x, String kind) {
+        return x.cr().byEmployeeObl().getOrDefault(x.c().employeeId(), List.of()).stream()
+                .filter(o -> kind.equals(o.kind()) && ComplianceEngine.AT_RISK.equals(o.compliance()))
+                .sorted(BY_DEADLINE)
+                .toList();
+    }
+
+    private ToolResult atRiskTraining(Ctx x) {
+        int limit = x.limit();
+        List<Obligation> atRisk = ownAtRiskObligations(x, "TRAINING");
+        if (atRisk.isEmpty()) return ok(x, List.of(), "You have no mandatory training at risk.", List.of());
+
+        List<Obligation> shown = atRisk.subList(0, Math.min(atRisk.size(), limit));
+        var records = shown.stream()
+                .map(o -> Map.of("id", o.refId(), "title", o.title(), "deadline", o.deadline().toString()))
+                .toList();
+        List<String> evidence = shown.stream().map(o -> "obligation:" + o.employeeId() + ":" + o.key()).toList();
+        String details = shown.stream()
+                .map(o -> "\"" + o.title() + "\" (due " + o.deadline() + ")")
+                .collect(Collectors.joining(", "));
+        String courses = atRisk.size() == 1 ? "course" : "courses";
+        String prefix = "You have " + atRisk.size() + " mandatory training " + courses + " at risk";
+        String summary = atRisk.size() > shown.size()
+                ? prefix + ". The earliest deadlines are for " + details + "."
+                : prefix + ": " + details + ".";
+        return ok(x, records, summary, evidence);
+    }
+
+    private ToolResult atRiskCertifications(Ctx x) {
+        int limit = x.limit();
+        List<Obligation> atRisk = ownAtRiskObligations(x, "CERTIFICATION");
+        if (atRisk.isEmpty()) return ok(x, List.of(), "You have no certifications at risk.", List.of());
+
+        List<Obligation> shown = atRisk.subList(0, Math.min(atRisk.size(), limit));
+        var records = shown.stream()
+                .map(o -> Map.of("id", o.refId(), "name", o.title(), "expirationDate", o.deadline().toString()))
+                .toList();
+        List<String> evidence = shown.stream().map(o -> "certification:" + o.refId()).toList();
+        String details = shown.stream()
+                .map(o -> "\"" + o.title() + "\" (expires " + o.deadline() + ")")
+                .collect(Collectors.joining(", "));
+        String summary = atRisk.size() > shown.size()
+                ? "You have " + atRisk.size() + " certifications at risk. The earliest expiry dates are for " + details + "."
+                : "Your at-risk certifications: " + details + ".";
+        return ok(x, records, summary, evidence);
+    }
+
     private ToolResult teamByStatus(Ctx x, String status) {
         List<Map<String, Object>> l = new ArrayList<>(); List<String> ev = new ArrayList<>();
         for (UUID id : x.vis()) { EmpStatus st = x.cr().byEmployee().get(id); if (st != null && st.status().equals(status)) { l.add(Views.emp(x.s().emp(id), st)); ev.add("employee:" + id); } if (l.size() >= x.limit()) break; }
@@ -182,7 +301,15 @@ public class ToolGateway {
         long t0 = System.currentTimeMillis(); String callId = UUID.randomUUID().toString();
         if (!t.roles().contains(c.role())) { audit.record(c, "TOOL_DENIED", "tool", name, "DENIED", null, Map.of("callId", callId), null); throw ApiException.forbidden(); }
         Map<String, Object> a = args == null ? Map.of() : args;
-        for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
+        for (String k : a.keySet()) {
+            if (List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId").contains(k)) continue;
+            if ("search_training_catalogue".equals(name)
+                    && ("price".equals(k) && ("free".equals(a.get(k)) || "paid".equals(a.get(k)))
+                    || "maxHours".equals(k) && a.get(k) instanceof Number hours && hours.doubleValue() >= 0
+                        && Double.isFinite(hours.doubleValue())
+                    || "hoursExclusive".equals(k) && a.get(k) instanceof Boolean)) continue;
+            throw ApiException.bad("INVALID_INPUT", "Invalid argument " + k);
+        }
         Snapshot s = data.get();
         try {
             ToolResult r = t.fn().apply(new Ctx(c, s, engine.compute(s), scope.visible(c), a));

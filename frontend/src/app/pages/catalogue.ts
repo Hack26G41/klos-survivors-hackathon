@@ -5,7 +5,7 @@ import { Auth } from '../core/auth';
 import { Query } from '../core/query';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
-import { RequestDialog } from '../shared/request-dialog';
+import { RequestCourse, RequestDialog } from '../shared/request-dialog';
 import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
 
 @Component({
@@ -38,7 +38,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
       </div>
     </ng-template>
 
-    <app-request-dialog [(open)]="reqOpen" [courseId]="'' + (sel()?.['id'] ?? '')" [defaultCost]="+(sel()?.['costEur'] ?? 0)" [defaultHours]="+(sel()?.['durationHours'] ?? 0)" />
+    <app-request-dialog [(open)]="reqOpen" [initialCourse]="requestCourse()" />
 
     <ui-modal [(open)]="editOpen" [heading]="editing() ? 'Edit course' : 'New course'" width="560px">
       <div class="stack">
@@ -67,7 +67,7 @@ export class Catalogue {
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/courses', { q: this.search(), provider: this.provider(), free: this.freeOnly() || undefined, page: this.page() }));
   protected readonly busy = signal(false);
-  protected readonly sel = signal<Row | null>(null);
+  protected readonly requestCourse = signal<RequestCourse | null>(null);
   protected readonly reqOpen = signal(false);
   private editVersion = 1;
   protected readonly editOpen = signal(false); protected readonly editing = signal<string | null>(null); protected readonly fe = signal<Record<string, string>>({});
@@ -76,7 +76,15 @@ export class Catalogue {
   constructor() { effect(() => { this.search(); this.provider(); this.freeOnly(); untracked(() => this.page.set(0)); }); }
 
   protected enrol(r: Row): void { this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), 'Enrolled — it now appears in My training'); }
-  protected request(r: Row): void { this.sel.set(r); this.reqOpen.set(true); }
+  protected request(r: Row): void {
+    this.requestCourse.set({
+      id: String(r['id']),
+      title: String(r['title']),
+      costEur: Number(r['costEur'] ?? 0),
+      durationHours: Number(r['durationHours'] ?? 0),
+    });
+    this.reqOpen.set(true);
+  }
   protected edit(r: Row | null): void {
     this.editing.set(r ? String(r['id']) : null); this.editVersion = Number(r?.['version'] ?? 1); this.fe.set({});
     this.f.title.set(String(r?.['title'] ?? '')); this.f.provider.set(String(r?.['provider'] ?? 'Supplementary')); this.f.providerContentId.set(String(r?.['providerContentId'] ?? ''));

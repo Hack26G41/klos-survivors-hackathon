@@ -1,20 +1,20 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { toProblem } from './api';
+import { Problem, toProblem } from './api';
 import { ToastService } from '../ui';
 
 /** Runs a mutation, toasts the outcome (including server error code), and calls `done` on success. */
 @Injectable({ providedIn: 'root' })
 export class Act {
   private readonly toast = inject(ToastService);
-  run<T>(obs: Observable<T>, ok: string, done?: (r: T) => void, fail?: (msg: string) => void): void {
+  run<T>(obs: Observable<T>, ok: string, done?: (r: T) => void, fail?: (msg: string, problem: Problem) => void): void {
     obs.subscribe({
       next: (r) => { this.toast.show({ title: ok, tone: 'success' }); done?.(r); },
       error: (e) => {
         const p = toProblem(e);
         const fe = p.fieldErrors ? ' ' + Object.entries(p.fieldErrors).map(([k, v]) => `${k}: ${v}`).join('; ') : '';
         this.toast.show({ title: p.code, text: p.detail + fe, tone: 'danger', duration: 8000 });
-        fail?.(p.detail + fe);
+        fail?.(p.detail + fe, p);
       },
     });
   }

@@ -4,7 +4,7 @@ Training management hub for the KLX Hackathon 2026: Employee, Manager, Training 
 
 | Part | Where | Stack |
 |---|---|---|
-| API | [`backend/`](backend) | Spring Boot 4.2, Java 21, Spring JDBC + Flyway, PostgreSQL 16, Spring Security (JWT + HttpOnly refresh cookie), Spring AI (Ollama) |
+| API | [`backend/`](backend) | Spring Boot 4.2, Java 21, Spring JDBC + Flyway, PostgreSQL 16, Spring Security (JWT + HttpOnly refresh cookie), OpenAI Responses API |
 | Web | [`frontend/`](frontend) | Angular 22 standalone components, built on the supplied UI kit (blueprint design, light/dark) |
 | Scripts | [`scripts/`](scripts) | `dev-db.sh` local PostgreSQL, `login.sh` token helper, `smoke.py` API acceptance smoke |
 
@@ -31,13 +31,15 @@ Sign in at http://localhost:4200 and pick a role (use separate browser profiles 
 ### Docker Compose
 
 ```sh
-cp .env.example .env     # set the three secrets; never commit .env
-docker compose up --build   # web on http://localhost:4200 (written but untested: no Docker daemon was available)
+cp .env.example .env       # set the credentials locally
+docker compose up --build # web on http://localhost:4200
 ```
 
-### Optional local model
+### Assistant model
 
-Without Ollama the assistant answers deterministically from the same typed tools and says so ("Deterministic" under *How was this answered?*). To phrase answers with a local model: `ollama pull llama3.1`, then set `OLLAMA_URL`/`OLLAMA_MODEL`. The model never sees data outside the caller's scope and the code checks its numbers against tool results (not yet exercised against a real model).
+Set `OPENAI_API_KEY` in the backend environment or untracked `.env`. GPT-6.2 Sol matches generic questions to Learning Hub tools. Built-in rules handle supported questions with identifiers or private text and cover common queries when the API is unavailable. The backend checks permissions, retrieves records, saves conversation history, and applies approvals.
+
+The assistant matches catalogue titles and retains search criteria within each conversation. GPT-6.2 Sol can phrase the next step from the search outcome. The backend supplies course titles, counts, filters, and request-review options from the active catalogue.
 
 ## Tests and checks
 
@@ -59,10 +61,10 @@ python3 scripts/smoke.py                   # API acceptance smoke (needs a fresh
 | `KLX_DEMO_PASSWORD`, `KLX_DEMO_ENABLED` | Demo accounts for the four roles | `Demo!2026`, `true` |
 | `KLX_COOKIE_SECURE` | Mark the refresh cookie `Secure` (set `true` behind HTTPS) | `false` |
 | `KLX_AUTOLOAD` | Import the data folder on start | `true` |
-| `OLLAMA_URL`, `OLLAMA_MODEL`, `KLX_AI_ENABLED` | Optional local model | disabled if unreachable |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `KLX_AI_ENABLED` | OpenAI routing | empty key, `gpt-6.2-sol`, `true` |
 
 Keep the participant archive, raw files, generated personal data and credentials out of Git. `data/` and `.env` are ignored.
 
 ## What is and is not covered
 
-Read [`docs/acceptance/execution-report.md`](docs/acceptance/execution-report.md) before trusting any claim. In short: the API smoke passes for AT01-AT17 where it can be checked without organizer golden outputs; Ollama-dependent behavior, expiry transitions over advancing time, a clean-room VM run and Kubernetes/Azure delivery are **NOT RUN**.
+The [acceptance report](docs/acceptance/execution-report.md) records the API smoke checks for AT01–AT17. It also lists the model checks, expiry transitions, clean-room VM run, and Kubernetes and Azure deployment checks still pending at the time of the report.
