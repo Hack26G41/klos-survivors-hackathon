@@ -638,7 +638,7 @@
     },
     {
       "name": "get_my_recommendations",
-      "description": "Own recommendations.",
+      "description": "Own recommendations from the recommendation engine, with real fallbacks.",
       "roles": [
         "EMPLOYEE"
       ],
@@ -1108,7 +1108,7 @@
     },
     {
       "name": "get_my_certifications",
-      "description": "Own certification records.",
+      "description": "Own certification records with expiry.",
       "roles": [
         "EMPLOYEE"
       ],
@@ -4220,7 +4220,7 @@
     },
     {
       "name": "get_course_details",
-      "description": "Read one authorized active course.",
+      "description": "Read one authorized active course by id or name, with approval path and the caller's own status.",
       "roles": [
         "EMPLOYEE",
         "MANAGER",
@@ -4246,11 +4246,12 @@
           "courseId": {
             "type": "string",
             "format": "uuid"
+          },
+          "query": {
+            "type": "string"
           }
         },
-        "required": [
-          "courseId"
-        ]
+        "required": []
       },
       "outputSchema": {
         "type": "object",
@@ -5826,6 +5827,1602 @@
           "notificationRules": {},
           "businessMappings": {},
           "approverIds": {}
+        }
+      }
+    },
+    {
+      "name": "get_person_compliance",
+      "description": "Official compliance of one person inside the caller scope (used by @mention).",
+      "roles": [
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "team or organisation, filtered by the same visibility as the screens",
+      "backendReadMapping": "/compliance?employeeId=",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "employeeId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "employeeId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Compliance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Compliance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "status": "example",
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
+    },
+    {
+      "name": "get_my_requests",
+      "description": "Own training requests with stage, waiting days and SLA.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "explain_compliance_rules",
+      "description": "The compliance rules that apply, with the caller's own reasons.",
+      "roles": [
+        "EMPLOYEE",
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "plan_learning_goal",
+      "description": "A 3 to 5 course plan towards a learning goal, from the active catalogue.",
+      "roles": [
+        "EMPLOYEE"
+      ],
+      "scope": "self",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_pending_approvals",
+      "description": "Requests waiting for the caller's decision, with SLA and escalation.",
+      "roles": [
+        "MANAGER",
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_request_details",
+      "description": "One request visible to the caller (for page context).",
+      "roles": [
+        "EMPLOYEE",
+        "MANAGER",
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_team_trend",
+      "description": "Direct-report compliance now against one month earlier.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_team_needs",
+      "description": "Courses most needed by direct reports (open mandatory items).",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_team_availability",
+      "description": "Which direct reports have no mandatory deadline in a month (the datasets hold no leave or calendar data).",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_delegation_candidates",
+      "description": "People who hold the Manager role and could receive a delegation.",
+      "roles": [
+        "MANAGER"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_compliance_ranking",
+      "description": "All business units ranked by employee compliance rate, ascending or descending.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_compliance_breakdown",
+      "description": "Compliance for one business unit by obligation, or company-wide by course.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bu": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_catalogue_health",
+      "description": "Catalogue checks: courses without enrolments, suspended courses.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_whatif",
+      "description": "What would change if the reference date moved (preview only, nothing is saved).",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_import_summary",
+      "description": "Latest import jobs per adapter with counts (summary only, no side effects).",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_request_audit",
+      "description": "Who decided one request, and when.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_assistant_changes",
+      "description": "What the assistant changed (confirmed actions) in the last days.",
+      "roles": [
+        "TRAINING"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_budget_status",
+      "description": "Budget, spent, forecast and remaining per business unit for the year.",
+      "roles": [
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bu": {
+            "type": "string"
+          },
+          "over": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_spend_breakdown",
+      "description": "Approved spend by provider, or this year against last year.",
+      "roles": [
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_largest_pending",
+      "description": "Largest requests still pending approval.",
+      "roles": [
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_spend_history",
+      "description": "Decisions made by Finance in a month and the approved spend.",
+      "roles": [
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_cost_anomalies",
+      "description": "Paid requests whose cost is far above the course's usual price.",
+      "roles": [
+        "TRAINING",
+        "FINANCE"
+      ],
+      "scope": "role",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "type": [
+              "object",
+              "array",
+              "null"
+            ]
+          }
         }
       }
     }

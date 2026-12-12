@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: klx-learning-hub
+  datasource:
+    url: ${KLX_DB_URL:jdbc:postgresql://localhost:5432/klx}
+    username: ${KLX_DB_USER:klx}
+    password: ${KLX_DB_PASSWORD:klx}
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 60MB
+  ai:
+    openai:
+      # Placeholder keeps startup working without a key; ChatService then never calls the model.
+      api-key: ${OPENAI_API_KEY:unset}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-6-sol}
+    retry:
+      max-attempts: 1
+    model:
+      embedding: none
+server:
+  port: ${PORT:8080}
+  servlet:
+    context-path: /
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+klx:
+  data-dir: ${KLX_DATA_DIR:./data}
+  autoload: ${KLX_AUTOLOAD:true}
+  security:
+    jwt-secret: ${KLX_JWT_SECRET:dev-only-secret-change-me-dev-only-secret-change-me}
+    issuer: klx-learning-hub
+    audience: klx-web
+    access-ttl-minutes: 10
+    refresh-ttl-hours: 12
+    cookie-secure: ${KLX_COOKIE_SECURE:false}
+    allowed-origins: ${KLX_ALLOWED_ORIGINS:http://localhost:4200}
+  demo:
+    enabled: ${KLX_DEMO_ENABLED:true}
+    password: ${KLX_DEMO_PASSWORD:Demo!2026}
+    employee: adriana.esteves.00279@example.invalid
+    manager: adriana.ramos.01875@example.invalid
+    training: pedro.almeida.luar.00030@example.invalid
+    finance: pedro.almeida.luar.00030@example.invalid
+  notify:
+    teams-webhook: ${KLX_TEAMS_WEBHOOK:}
+    mail-from: ${KLX_MAIL_FROM:learning-hub@example.invalid}
+    mail-enabled: ${KLX_MAIL_ENABLED:false}
+  ai:
+    enabled: ${KLX_AI_ENABLED:true}
+    timeout-seconds: 20
+    # Used only to show the estimated cost under the chat box. Leave unset to show no cost.
+    price-input-per-mtok: ${KLX_AI_PRICE_INPUT_PER_MTOK:}
+    price-output-per-mtok: ${KLX_AI_PRICE_OUTPUT_PER_MTOK:}
+    eur-rate: ${KLX_AI_EUR_RATE:}

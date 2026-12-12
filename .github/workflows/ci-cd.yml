@@ -1,0 +1,95 @@
+name: Learning Hub CI and Azure deployment
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/improved-ai-assistant, wip/assistant-phase1-fixes]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Test Java 21 backend
+        run: |
+          docker run --rm --mount "type=bind,source=$PWD/backend,target=/src" -w /src \
+            maven:3.9-eclipse-temurin-21 mvn -B -ntp verify
+      - name: Build backend and Angular frontend
+        run: |
+          docker build --tag klx-backend:ci backend
+          docker build --tag klx-frontend:ci frontend
+      - name: Verify the Compose stack and Flyway migrations
+        env:
+          KLX_BACKEND_IMAGE: klx-backend:ci
+          KLX_FRONTEND_IMAGE: klx-frontend:ci
+          KLX_DB_PASSWORD: ephemeral-ci-database
+          KLX_JWT_SECRET: synthetic-ci-signing-secret-not-for-deployment
+          KLX_DEMO_PASSWORD: ephemeral-ci-demo
+          OPENAI_API_KEY: ""
+        run: |
+          export KLX_DATA_HOST_DIR="$RUNNER_TEMP/empty-learning-data"
+          mkdir -p "$KLX_DATA_HOST_DIR"
+          compose=(docker compose --project-name klx-ci -f compose.yaml -f compose.azure.yaml)
+          trap '"${compose[@]}" down -v' EXIT
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 150
+          bash infrastructure/azure/check.sh "${compose[@]}"
+      - name: Bundle the tested Docker images
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/klx-images"
+          docker save klx-backend:ci klx-frontend:ci | gzip -1 > "$RUNNER_TEMP/klx-images/images.tar.gz"
+          cd "$RUNNER_TEMP/klx-images"
+          sha256sum images.tar.gz > images.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: klx-images-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/klx-images/images.tar.gz
+            ${{ runner.temp }}/klx-images/images.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/improved-ai-assistant' || github.ref == 'refs/heads/wip/assistant-phase1-fixes')
+    runs-on: [self-hosted, Linux, X64, klx-azure]
+    timeout-minutes: 20
+    environment: azure
+    concurrency:
+      group: klx-azure
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: klx-images-${{ github.sha }}
+          path: ${{ runner.temp }}/klx-images
+      - name: Configure the VM and stage its encrypted initial database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash infrastructure/azure/init-config.sh
+          bash infrastructure/azure/stage-initial-seed.sh
+      - name: Deploy to the Azure VM and verify health
+        run: |
+          cd "$RUNNER_TEMP/klx-images"
+          sha256sum --check images.sha256
+          gzip -dc images.tar.gz | docker load
+          docker tag klx-backend:ci "klx-backend:sha-$GITHUB_SHA"
+          docker tag klx-frontend:ci "klx-frontend:sha-$GITHUB_SHA"
+          export KLX_BACKEND_IMAGE="klx-backend:sha-$GITHUB_SHA"
+          export KLX_FRONTEND_IMAGE="klx-frontend:sha-$GITHUB_SHA"
+          bash "$GITHUB_WORKSPACE/infrastructure/azure/deploy.sh"

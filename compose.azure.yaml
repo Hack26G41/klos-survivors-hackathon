@@ -1,0 +1,41 @@
+services:
+  db:
+    restart: unless-stopped
+  backend:
+    build: !reset null
+    image: ${KLX_BACKEND_IMAGE:?set backend image}
+    restart: unless-stopped
+    environment:
+      KLX_AUTOLOAD: ${KLX_AUTOLOAD:-false}
+      KLX_DEMO_ENABLED: ${KLX_DEMO_ENABLED:-false}
+      KLX_ALLOWED_ORIGINS: ${KLX_ALLOWED_ORIGINS:-http://127.0.0.1:4200,http://localhost:4200}
+    volumes: !override
+      - type: bind
+        source: ${KLX_DATA_HOST_DIR:?set KLX_DATA_HOST_DIR}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 20
+  frontend:
+    build: !reset null
+    image: ${KLX_FRONTEND_IMAGE:?set frontend image}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: !override
+      # Azure deployments publish the edge on all VM interfaces so the
+      # frontend can be reached through the VM's public IP. Keep the bind
+      # address configurable for private/tunnel-only environments.
+      - "${KLX_WEB_BIND:-0.0.0.0}:${KLX_WEB_PORT:-4200}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/login"]
+      interval: 5s
+      timeout: 4s
+      retries: 10

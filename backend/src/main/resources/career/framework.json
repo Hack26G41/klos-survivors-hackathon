@@ -1,0 +1,63 @@
+{
+  "about": "PoC skills framework. The HR data has no skill matrix, so skills come from two sources: what the person's current position and seniority imply, and courses they have completed. Positions map to HR job titles. Courses map to skills by title keywords, plus links Training adds. Editable here and by Training; it is an assumption, not organiser data.",
+  "seniority": {
+    "levels": ["Junior", "Expér.", "Senior"],
+    "labels": {"Junior": "Junior", "Expér.": "Experienced", "Senior": "Senior"},
+    "impliedShare": {"Junior": 0.0, "Expér.": 0.5, "Senior": 1.0}
+  },
+  "onboarding": {
+    "windowDays": 90,
+    "targetDays": 60,
+    "core": ["C00022", "C00003", "C00002", "C00010", "C00124"],
+    "coreOptional": ["C00048"]
+  },
+  "skills": [
+    {"id": "java", "name": "Java and backend development", "keywords": "\\bjava\\b|junit|maven|spring|exception handling"},
+    {"id": "frontend", "name": "Web front-end (React, Angular)", "keywords": "react|angular|\\bjsx\\b|\\bprops\\b"},
+    {"id": "apis", "name": "APIs and microservices", "keywords": "microservice|restful|rest apis|\\bapi\\b"},
+    {"id": "devops", "name": "DevOps, containers and CI/CD", "keywords": "docker|kubernetes|devops|ci/cd|continuous integration|github actions|gitlab|minikube|kubectl|\\bpod\\b|ingress|deployments|bash"},
+    {"id": "cloud", "name": "Cloud platforms", "keywords": "azure|\\baws\\b|cloud"},
+    {"id": "data", "name": "Data, SQL and reporting", "keywords": "\\bsql\\b|power bi|\\bdax\\b|power query|kafka|\\bdbt\\b|snowflake|oracle|data engineering|data model|dados|excel"},
+    {"id": "python", "name": "Python", "keywords": "python"},
+    {"id": "ai", "name": "AI and generative AI", "keywords": "\\bai\\b|\\bia\\b|generative|genai|copilot|prompt|claude|\\bllm|agentic|artificial intelligence|machine learning|\\brag\\b|gpts"},
+    {"id": "testing", "name": "Testing and QA automation", "keywords": "\\btest|testing|selenium|robot framework|soapui|jmeter|\\bqa\\b"},
+    {"id": "architecture", "name": "Software architecture and design", "keywords": "architect|design patterns|system design|software development life cycle|\\bsdlc\\b|clean coding|refactor"},
+    {"id": "agile", "name": "Agile and Scrum", "keywords": "agile|scrum|product owner|user story|1:1 agile"},
+    {"id": "project", "name": "Project management", "keywords": "project manag|project (requirements|schedul|budget|plan|risk|constraint|information)|projects\\b|\\bpmo\\b|schedules?\\b|budgets?\\b|scope creep|milestone|work breakdown|charter|portfolios|hybrid"},
+    {"id": "itsm", "name": "IT service management (ITIL)", "keywords": "itil|service management|incident|problem management|service desk"},
+    {"id": "security", "name": "Cybersecurity", "keywords": "cyber|security|sécurité|pci-dss|threat|remote code execution"},
+    {"id": "compliance", "name": "Regulatory compliance", "keywords": "rgpd|protection des données|data protection|fraud|fraude|sanctions|blanchiment|corruption|ethique|ethics|conflit d.intérêts|data classification"},
+    {"id": "leadership", "name": "Leadership and people management", "keywords": "leader|leadership|courage managérial|high-performance teams|executive influence|people manager|influenciar|organizational awareness|leading"},
+    {"id": "communication", "name": "Communication and feedback", "keywords": "communicat|comunicação|feedback|listen|escutar|confiança|confidence|meetings|pitching|interpessoal|interpersonal"},
+    {"id": "analysis", "name": "Business analysis", "keywords": "business analysis|requirements|user story|analyste?\\b|analista"},
+    {"id": "productivity", "name": "Time management and critical thinking", "keywords": "time management|gestão de tempo|procrastina|productivity|produtividade|foco|critical thinking|problem-solving|decision|thinking"},
+    {"id": "banking", "name": "Banking and insurance knowledge", "keywords": "crédit agricole|bancaire|assurance|iard|moyens de paiement|pay transparency|finance durable"},
+    {"id": "sustainability", "name": "Sustainability and ESG", "keywords": "sustainab|durable|\\besg\\b|environnement|environmental|footprint|societal|sociétaux|digital services|responsable|carbone|taxonomie"},
+    {"id": "mainframe", "name": "Mainframe (COBOL, JCL, DB2)", "keywords": "mainframe|cobol|\\bjcl\\b|\\bdb2\\b|z/os",
+     "draft": {"title": "Mainframe development essentials: COBOL, JCL and DB2", "topics": ["The z/OS environment and TSO/ISPF", "COBOL program structure and data division", "Batch processing with JCL", "Reading and updating DB2 tables from COBOL", "Debugging and abend analysis", "Modernising and documenting legacy code"]}},
+    {"id": "lowcode", "name": "Low-code platforms", "keywords": "low.?code|power apps|no code"},
+    {"id": "mentoring", "name": "Mentoring and coaching", "keywords": "mentor|coaching|\\bcoach\\b",
+     "draft": {"title": "Mentoring and coaching engineers", "topics": ["The mentor's role and boundaries", "Setting goals with a mentee", "Asking coaching questions", "Code review as a teaching tool", "Giving feedback that sticks", "Growing people towards their next level"]}}
+  ],
+  "positions": [
+    {"id": "developer", "title": "Developer", "family": "Engineering", "rank": 1, "hrTitles": ["Developer Backend", "Developer Fullstack", "Developer Frontend", "Developer Mobile"], "skills": ["java", "apis", "testing", "frontend", "devops", "ai"], "next": ["tech-lead", "devops-engineer", "data-engineer"]},
+    {"id": "mainframe-developer", "title": "Mainframe developer", "family": "Engineering", "rank": 1, "hrTitles": ["Developer Mainframe", "OPS Technician Mainframe"], "skills": ["mainframe", "data", "testing", "itsm", "banking"], "next": ["tech-lead", "developer"]},
+    {"id": "lowcode-developer", "title": "Low-code developer", "family": "Engineering", "rank": 1, "hrTitles": ["Developer Low code"], "skills": ["lowcode", "ai", "analysis", "data"], "next": ["developer", "business-analyst"]},
+    {"id": "tech-lead", "title": "Tech lead", "family": "Engineering", "rank": 2, "hrTitles": ["Tech Lead"], "skills": ["architecture", "java", "apis", "devops", "agile", "communication", "mentoring", "leadership"], "next": ["team-lead", "delivery-manager"]},
+    {"id": "team-lead", "title": "Team lead", "family": "Engineering", "rank": 3, "hrTitles": ["Team Lead"], "skills": ["leadership", "communication", "mentoring", "agile", "project", "productivity"], "next": ["delivery-manager", "head"]},
+    {"id": "devops-engineer", "title": "DevOps engineer", "family": "Operations", "rank": 2, "hrTitles": ["DEVOPS engineer", "Cloud specialist", "Systems Integrator", "OPS Integration Engineer"], "skills": ["devops", "cloud", "security", "python", "itsm"], "next": ["tech-lead"]},
+    {"id": "data-analyst", "title": "Data analyst", "family": "Data", "rank": 1, "hrTitles": ["Data Analyst"], "skills": ["data", "analysis", "communication", "ai"], "next": ["data-engineer"]},
+    {"id": "data-engineer", "title": "Data engineer", "family": "Data", "rank": 2, "hrTitles": ["Data Engineer"], "skills": ["data", "python", "cloud", "devops", "ai"], "next": ["tech-lead"]},
+    {"id": "qa-tester", "title": "QA tester", "family": "Quality", "rank": 1, "hrTitles": ["QA tester", "Tester"], "skills": ["testing", "analysis", "agile"], "next": ["qa-automation"]},
+    {"id": "qa-automation", "title": "QA automation engineer", "family": "Quality", "rank": 2, "hrTitles": ["QA automation engineer"], "skills": ["testing", "java", "apis", "devops"], "next": ["test-lead"]},
+    {"id": "test-lead", "title": "Test lead", "family": "Quality", "rank": 3, "hrTitles": ["Test Lead"], "skills": ["testing", "leadership", "agile", "project", "communication"], "next": ["delivery-manager"]},
+    {"id": "business-analyst", "title": "Business analyst", "family": "Business", "rank": 1, "hrTitles": ["Business Analyst", "Technical Analyst", "MO assistant"], "skills": ["analysis", "agile", "data", "communication", "banking"], "next": ["project-manager", "scrum-master"]},
+    {"id": "scrum-master", "title": "Scrum master", "family": "Business", "rank": 2, "hrTitles": ["Scrum Master"], "skills": ["agile", "communication", "mentoring", "productivity"], "next": ["delivery-manager"]},
+    {"id": "project-manager", "title": "Project manager", "family": "Business", "rank": 2, "hrTitles": ["Project Manager", "Project Management Officer", "PRM"], "skills": ["project", "agile", "communication", "leadership", "banking"], "next": ["delivery-manager"]},
+    {"id": "management-consultant", "title": "Management consultant", "family": "Business", "rank": 2, "hrTitles": ["Management consultant"], "skills": ["analysis", "communication", "project", "banking", "sustainability", "ai"], "next": ["project-manager", "delivery-manager"]},
+    {"id": "delivery-manager", "title": "Delivery manager", "family": "Business", "rank": 3, "hrTitles": ["Delivery Manager", "Run Manager", "Incident manager"], "skills": ["project", "leadership", "itsm", "communication", "agile", "banking"], "next": ["head"]},
+    {"id": "support-engineer", "title": "Support engineer", "family": "Operations", "rank": 1, "hrTitles": ["Client support", "Technical support", "Application Support Engineer", "OPS Technician Open"], "skills": ["itsm", "security", "communication", "data"], "next": ["systems-admin", "devops-engineer"]},
+    {"id": "systems-admin", "title": "Systems administrator", "family": "Operations", "rank": 2, "hrTitles": ["Systems Admin", "Network Engineer", "Security Specialist"], "skills": ["itsm", "security", "devops", "cloud"], "next": ["devops-engineer"]},
+    {"id": "head", "title": "Head of unit", "family": "Leadership", "rank": 4, "hrTitles": ["Head", "Director"], "skills": ["leadership", "communication", "mentoring", "sustainability", "ai", "banking"], "next": []}
+  ]
+}

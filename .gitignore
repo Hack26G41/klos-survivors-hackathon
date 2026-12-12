@@ -43,3 +43,11 @@ build/
 .env
 .env.*
 !.env.example
+
+### Frontend / local data (never commit participant data or generated personal data) ###
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+data/
+*.csv.bak
+.env
