@@ -18,9 +18,9 @@ The [GitHub Actions workflow](../../.github/workflows/ci-cd.yml) tests the Java 
 
 ## Verify the release
 
-The deployment checks the frontend, backend health, and Flyway migrations. PostgreSQL uses a named Docker volume. The frontend binds to `127.0.0.1:4200` on the VM, with backend and PostgreSQL on the Compose network. Use a private tunnel to reach the frontend. The workflow preserves the database volume on redeploy and tries the last healthy application images if a release fails its health checks. The application image artifact expires after 30 days, so register the VM runner before then.
+The deployment checks the frontend, backend health, and Flyway migrations. PostgreSQL uses a named Docker volume. The frontend binds to `0.0.0.0:4200` on the VM so it can be reached through an Azure public IP, while the backend and PostgreSQL remain on the Compose network. The workflow preserves the database volume on redeploy and tries the last healthy application images if a release fails its health checks. The application image artifact expires after 30 days, so register the VM runner before then.
 
-For a tunnel opened to SSH on local port `22022`, forward the frontend from the VM before opening `http://127.0.0.1:4200` in a browser. Use another local port if the local Compose stack is already using 4200, and add that origin to `KLX_ALLOWED_ORIGINS` on the VM.
+If the VM has no public IP or port 4200 is blocked by its network security group, use an SSH tunnel as a private fallback. For a tunnel opened to SSH on local port `22022`, forward the frontend from the VM before opening `http://127.0.0.1:4200` in a browser.
 
 ```sh
 ssh -N -p 22022 -L 127.0.0.1:4200:127.0.0.1:4200 azureuser@127.0.0.1

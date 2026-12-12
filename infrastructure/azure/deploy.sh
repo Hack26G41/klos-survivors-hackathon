@@ -19,6 +19,22 @@ if [[ ! -r "$config" ]]; then
   exit 1
 fi
 
+# When the VM has a public Azure IP, include it in the CORS allow-list so
+# cookie-backed API calls from the public frontend are accepted. A VM that is
+# intentionally private simply keeps its configured origins.
+if [[ -z "${KLX_ALLOWED_ORIGINS:-}" ]]; then
+  configured_origins=$(awk -F= '$1 == "KLX_ALLOWED_ORIGINS" { print substr($0, index($0, "=") + 1) }' "$config" | tail -n 1)
+  public_ip=$(curl -fsS --max-time 2 -H Metadata:true \
+    'http://169.254.169.254/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text' \
+    2>/dev/null || true)
+  if [[ "$public_ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    port=${KLX_WEB_PORT:-4200}
+    base_origins=${configured_origins:-http://localhost:$port,http://127.0.0.1:$port}
+    export KLX_ALLOWED_ORIGINS="http://$public_ip:$port,$base_origins"
+    printf 'Public frontend candidate: http://%s:%s\n' "$public_ip" "$port"
+  fi
+fi
+
 exec 9>"$app_dir/deploy.lock"
 flock -w 120 9
 
