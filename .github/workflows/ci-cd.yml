@@ -1,0 +1,105 @@
+name: Learning Hub CI and Azure deployment
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/improved-ai-assistant]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Test Java 21 backend
+        run: |
+          docker run --rm --mount "type=bind,source=$PWD/backend,target=/src" -w /src \
+            maven:3.9-eclipse-temurin-21 mvn -B -ntp verify
+      - name: Build backend and Angular frontend
+        run: |
+          docker build --tag klx-backend:ci backend
+          docker build --tag klx-frontend:ci frontend
+      - name: Verify the Compose stack and Flyway migrations
+        env:
+          KLX_BACKEND_IMAGE: klx-backend:ci
+          KLX_FRONTEND_IMAGE: klx-frontend:ci
+          KLX_DB_PASSWORD: ephemeral-ci-database
+          KLX_JWT_SECRET: synthetic-ci-signing-secret-not-for-deployment
+          KLX_DEMO_PASSWORD: ephemeral-ci-demo
+          OPENAI_API_KEY: ""
+        run: |
+          export KLX_DATA_HOST_DIR="$RUNNER_TEMP/empty-learning-data"
+          mkdir -p "$KLX_DATA_HOST_DIR"
+          compose=(docker compose --project-name klx-ci -f compose.yaml -f compose.azure.yaml)
+          trap '"${compose[@]}" down -v' EXIT
+          "${compose[@]}" up -d --no-build --wait --wait-timeout 150
+          bash infrastructure/azure/check.sh "${compose[@]}"
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/improved-ai-assistant')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend: ${{ steps.images.outputs.backend }}
+      frontend: ${{ steps.images.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Push commit-tagged images and resolve their digests
+        id: images
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$service"
+            tag="$image:sha-$GITHUB_SHA"
+            docker build --platform linux/amd64 --tag "$tag" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" "$service"
+            docker push "$tag"
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" |
+              awk -v prefix="$image@" 'index($0, prefix) == 1 { print }')
+            [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
+            printf '%s=%s\n' "$service" "$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    needs: publish
+    runs-on: [self-hosted, Linux, X64, klx-azure]
+    timeout-minutes: 20
+    environment: azure
+    concurrency:
+      group: klx-azure
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Deploy to the Azure VM and verify health
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KLX_BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+          KLX_FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
+        run: |
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/klx-docker.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          bash infrastructure/azure/deploy.sh
