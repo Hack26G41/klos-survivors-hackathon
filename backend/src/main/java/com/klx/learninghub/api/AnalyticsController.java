@@ -120,6 +120,8 @@ public class AnalyticsController {
         Snapshot s = data.get(); Set<UUID> vis = scope.visible(c); LocalDate ref = s.config.referenceDate();
         List<Map<String, Object>> defs = new ArrayList<>();
         for (var p : s.pathNames.entrySet()) {
+            // a personal career path is listed only to people who can see its owner
+            if (p.getKey().startsWith("CAREER-") && s.pathAssignments.stream().noneMatch(x -> x.pathId().equals(p.getKey()) && vis.contains(x.employeeId()))) continue;
             List<Map<String, Object>> mods = new ArrayList<>();
             for (PathModule m : s.pathModules) if (m.pathId().equals(p.getKey())) mods.add(Map.of("moduleId", m.moduleId(), "courseId", m.courseId(), "courseTitle", s.courses.containsKey(m.courseId()) ? String.valueOf(s.courses.get(m.courseId()).title()) : m.courseId(), "mandatory", m.mandatory(), "sequence", m.sequence()));
             defs.add(Map.of("id", p.getKey(), "name", String.valueOf(p.getValue()), "modules", mods));

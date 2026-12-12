@@ -25,3 +25,5 @@ IFCAM synchronisation exceptions at the same date: 13 rows absent from HR (kept 
 - **Organiser outputs:** none were available. Figures are checked against `scripts/golden.py`, an independent recalculation, which proves consistency with our reading of the design, not agreement with the private expected outputs.
 - **AI:** without a configured model the assistant answers deterministically from the same services as the screens.
 - **Credentials:** demo passwords come from runtime configuration only.
+- **Skills:** the HR data has no skill matrix. Skills come from the position and seniority (Senior: all of the position's skills, Experienced: the first half, Junior: none) and from completed courses, shown separately. The map is in `career/framework.json`; 119 active people have a job title outside it.
+- **Train or hire:** defaults of 60% seniors, 80% of a position's skills to be ready for review and 10% juniors minimum; all three can be changed on the screen.

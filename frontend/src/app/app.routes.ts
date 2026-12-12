@@ -6,7 +6,7 @@ const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: st
   children: [{ path: '', pathMatch: 'full', redirectTo: home }, ...children],
 });
 const page = <T>(path: string, load: () => Promise<T>, title?: string) => ({ path, title: title ?? PAGE_TITLES[path.split('/')[0]], loadComponent: () => load() as never });
-const PAGE_TITLES: Record<string, string> = {'plan': 'My plan', 'calendar': 'Calendar', 'heatmap': 'Team heatmap', 'delegations': 'Delegate approvals', 'trends': 'Compliance trend', 'budget': 'Budget', 'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History'};
+const PAGE_TITLES: Record<string, string> = {'plan': 'My plan', 'calendar': 'Calendar', 'heatmap': 'Team heatmap', 'delegations': 'Delegate approvals', 'trends': 'Compliance trend', 'budget': 'Budget', 'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History', 'career': 'Career path', 'skills': 'Skills and workforce', 'onboarding': 'Onboarding'};
 
 /** One route for /assistant and /assistant/:id so switching conversation keeps the page (and a running answer) alive. */
 const assistantRoute: Route = {
@@ -29,6 +29,7 @@ export const routes: Routes = [
     page('calendar', () => import('./pages/plan').then((m) => m.CalendarPage)),
     page('certifications', () => import('./pages/employee').then((m) => m.Certifications)),
     page('paths', () => import('./pages/employee').then((m) => m.Paths)),
+    page('career', () => import('./pages/career').then((m) => m.CareerPath)),
     page('access', () => import('./pages/employee').then((m) => m.Access)),
     assistantRoute,
   ]),
@@ -45,10 +46,14 @@ export const routes: Routes = [
     page('trends', () => import('./pages/insights').then((m) => m.Trends)),
     page('compliance', () => import('./pages/lists').then((m) => m.Compliance)),
     page('analytics', () => import('./pages/lists').then((m) => m.Analytics)),
+    page('skills', () => import('./pages/career').then((m) => m.SkillsWorkforce), 'Team skills'),
+    page('onboarding', () => import('./pages/career').then((m) => m.Onboarding)),
     assistantRoute,
   ]),
   section('TRAINING', 'training', 'executive', [
     page('executive', () => import('./pages/lists').then((m) => m.Analytics)),
+    page('skills', () => import('./pages/career').then((m) => m.SkillsWorkforce)),
+    page('onboarding', () => import('./pages/career').then((m) => m.Onboarding)),
     page('employees', () => import('./pages/people').then((m) => m.Employees)),
     page('employees/:id', () => import('./pages/people').then((m) => m.EmployeeDetail), 'Employee'),
     page('imports', () => import('./pages/training').then((m) => m.Imports)),

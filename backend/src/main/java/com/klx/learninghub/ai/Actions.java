@@ -27,10 +27,11 @@ import java.util.stream.Collectors;
 public class Actions {
     private final DataService data; private final ScopeService scope; private final ComplianceEngine engine; private final JdbcTemplate jdbc; private final AuditService audit;
     private final WorkflowController workflow; private final LearningController learning; private final DelegationController delegations;
-    private final CatalogueController catalogue; private final ReminderController reminders; private final ReminderService delivery; private final NotificationService notes;
+    private final CatalogueController catalogue; private final ReminderController reminders; private final ReminderService delivery; private final NotificationService notes; private final com.klx.learninghub.career.CareerService career;
 
     public Actions(DataService data, ScopeService scope, ComplianceEngine engine, JdbcTemplate jdbc, AuditService audit, WorkflowController workflow, LearningController learning,
-                   DelegationController delegations, CatalogueController catalogue, ReminderController reminders, ReminderService delivery, NotificationService notes) {
+                   DelegationController delegations, CatalogueController catalogue, ReminderController reminders, ReminderService delivery, NotificationService notes, com.klx.learninghub.career.CareerService career) {
+        this.career = career;
         this.data = data; this.scope = scope; this.engine = engine; this.jdbc = jdbc; this.audit = audit; this.workflow = workflow; this.learning = learning;
         this.delegations = delegations; this.catalogue = catalogue; this.reminders = reminders; this.delivery = delivery; this.notes = notes;
     }
@@ -44,7 +45,7 @@ public class Actions {
         Outcome add(String s) { extra = extra == null ? s : extra + " " + s; return this; }
     }
 
-    static final Set<String> OWN_KINDS = Set.of("WITHDRAW_REQUEST", "APPROVE_REQUEST", "REJECT_REQUEST", "BULK_APPROVE", "BULK_DECIDE", "ASSIGN_COURSE", "CHOOSE_ASSIGNMENT", "DELEGATE", "SWITCH_ROLE", "SET_REMINDER", "REQUEST_PLAN", "REQUEST_RENEWAL", "CREATE_COURSE", "SEND_REPORT");
+    static final Set<String> OWN_KINDS = Set.of("WITHDRAW_REQUEST", "APPROVE_REQUEST", "REJECT_REQUEST", "BULK_APPROVE", "BULK_DECIDE", "ASSIGN_COURSE", "CHOOSE_ASSIGNMENT", "DELEGATE", "SWITCH_ROLE", "SET_REMINDER", "REQUEST_PLAN", "REQUEST_RENEWAL", "CREATE_COURSE", "SEND_REPORT", "START_CAREER_PATH", "ASSIGN_ONBOARDING", "DRAFT_COURSE");
 
     /** A request that still counts: rejected and withdrawn requests may be submitted again. */
     public static boolean counts(String state) { return !"REJECTED".equals(state) && !"WITHDRAWN".equals(state); }
@@ -88,6 +89,9 @@ public class Actions {
             case "GOAL_PLAN" -> goal(c, p, results, o);
             case "CERTS" -> renewal(c, p.lang(), o);
             case "CREATE_COURSE" -> createCourse(p, question, o);
+            case "CAREER_PLAN" -> careerPlan(p, results, o);
+            case "ONBOARDING" -> onboardingCard(c, p, results, o);
+            case "DRAFT_COURSE", "WORKFORCE" -> draftCard(c, p, results, o);
             case "SEND_REPORT" -> report(c, p, results, o);
             case "REMIND_BU" -> remindBu(c, p, o);
             case "EXPORT" -> {
@@ -297,6 +301,47 @@ public class Actions {
                 map("courseIds", courses.stream().map(k -> String.valueOf(k.get("id"))).toList(), "names", courses.stream().map(k -> String.valueOf(k.get("title"))).toList(), "totalCostEur", m.get("totalCostEur"), "topic", p.arg("topic"))));
     }
 
+    @SuppressWarnings("unchecked")
+    private void careerPlan(Understand.Parsed p, Map<String, ToolResult> results, Outcome o) {
+        ToolResult t = results.get("plan_career_path");
+        if (t == null || !(t.data() instanceof Map<?, ?> m) || m.get("target") == null || !(m.get("courses") instanceof List<?> l) || l.isEmpty()) {
+            o.followUps.add(open("Open my career path", "/employee/career")); return;
+        }
+        Map<String, Object> plan = (Map<String, Object>) m;
+        if (plan.get("startedPathId") != null && String.valueOf(plan.get("startedPathId")).equals(plan.get("pathId"))) {
+            o.add(Msg.f(p.lang(), "You already started this path; it is in your learning paths.")); o.followUps.add(open("Open my learning paths", "/employee/paths")); return;
+        }
+        o.actions.add(CareerTools.startCareerCard(p.lang(), plan));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void onboardingCard(Caller c, Understand.Parsed p, Map<String, ToolResult> results, Outcome o) {
+        ToolResult t = results.get("get_onboarding_status");
+        if (t == null || !(t.data() instanceof Map<?, ?> m) || !(m.get("newcomers") instanceof List<?> l)) return;
+        List<Map<String, Object>> open = ((List<Map<String, Object>>) l).stream().filter(r -> !Boolean.TRUE.equals(r.get("assigned"))).toList();
+        if (open.isEmpty()) return;
+        o.actions.add(card("ASSIGN_ONBOARDING", Msg.f(p.lang(), "Give {0} newcomer(s) their onboarding path", open.size()),
+                map("employeeIds", open.stream().map(r -> String.valueOf(r.get("employeeId"))).toList(), "names", open.stream().map(r -> String.valueOf(r.get("name"))).toList(),
+                        "byPath", m.get("toAssignByPath"), "expectedCount", open.size())));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void draftCard(Caller c, Understand.Parsed p, Map<String, ToolResult> results, Outcome o) {
+        if (!c.is("TRAINING")) return;
+        String skill = p.arg("skill");
+        if (skill == null) {
+            ToolResult g = results.get("get_skill_gaps");
+            if (g != null && g.data() instanceof Map<?, ?> m && m.get("skillId") != null) skill = String.valueOf(m.get("skillId"));
+            ToolResult w = results.get("get_workforce_summary");
+            if (skill == null && w != null && w.data() instanceof Map<?, ?> m && m.get("skills") instanceof List<?> l)
+                skill = ((List<Map<String, Object>>) l).stream().filter(k -> Boolean.TRUE.equals(k.get("noCourse"))).map(k -> String.valueOf(k.get("id"))).findFirst().orElse(null);
+        }
+        if (skill == null) return;
+        Map<String, Object> pv = career.draftPreview(skill);
+        if (((Number) pv.get("existing")).intValue() > 0) return;
+        o.actions.add(card("DRAFT_COURSE", Msg.f(p.lang(), "Draft a course for {0}", pv.get("skill")), pv));
+    }
+
     private void renewal(Caller c, String lang, Outcome o) {
         Snapshot s = data.get(); LocalDate ref = s.config.referenceDate();
         for (Cert k : s.certs.stream().filter(k -> k.employeeId().equals(c.employeeId()) && k.expires() != null && k.expires().isBefore(ref)).toList()) {
@@ -381,6 +426,20 @@ public class Actions {
             case "REQUEST_PLAN" -> { line(lines, "Courses", String.join(", ", strings(pl.get("names")))); line(lines, "Total cost", pl.get("totalCostEur") + " €"); button = "Confirm"; editable = true; notesOut.add("Free courses are enrolled straight away, with no approval."); notesOut.add("One request is submitted per paid course, each with its own approval."); }
             case "REQUEST_RENEWAL" -> { line(lines, "Certification", pl.get("title")); line(lines, "Expired on", pl.get("expired")); line(lines, "Cost", pl.get("costEur") + " €"); button = "Request renewal"; editable = true; }
             case "CREATE_COURSE" -> { for (String k : List.of("title", "provider", "category", "durationHours", "costEur", "url")) line(lines, switch (k) { case "durationHours" -> "Hours"; case "costEur" -> "Cost (€)"; case "url" -> "Link"; default -> Text.label(k); }, pl.get(k)); button = "Create course"; }
+            case "START_CAREER_PATH" -> {
+                line(lines, "Target", pl.get("targetTitle")); line(lines, "Courses", String.join(", ", strings(pl.get("names")))); button = "Start my path";
+                notesOut.add("The plan is saved as a learning path with a 6-month target, and you are enrolled in its free courses."); notesOut.add("It prepares you for a review; it does not promote anyone.");
+            }
+            case "ASSIGN_ONBOARDING" -> {
+                line(lines, "Newcomers", strings(pl.get("names")).size() > 8 ? String.join(", ", strings(pl.get("names")).subList(0, 8)) + "…" : String.join(", ", strings(pl.get("names"))));
+                if (pl.get("byPath") instanceof Map<?, ?> bp) bp.forEach((k, v) -> line(lines, String.valueOf(k), v + " people"));
+                button = "Assign onboarding"; notesOut.add("Each person is notified, with a target date 60 days after they started (at least two weeks from now).");
+            }
+            case "DRAFT_COURSE" -> {
+                line(lines, "Skill", pl.get("skill")); line(lines, "Title", pl.get("title")); line(lines, "Outline", String.join(" · ", strings(pl.get("topics"))));
+                line(lines, "Duration", pl.get("durationHours") + " h"); line(lines, "Needed by", String.join(", ", strings(pl.get("neededBy")))); button = "Save draft";
+                notesOut.add("The draft is saved inactive: nobody sees it until you review and publish it from the Skills screen.");
+            }
             case "SEND_REPORT" -> { line(lines, "Summary", pl.get("body")); button = "Send to me"; notesOut.add("Delivered to your notifications (and by e-mail if mail is configured)."); }
             default -> {}
         }
@@ -435,6 +494,19 @@ public class Actions {
             }
             case "CREATE_COURSE" -> {
                 if (s.courses.values().stream().anyMatch(k -> k.active() && Lang.norm(k.title()).equals(Lang.norm(String.valueOf(pl.get("title")))))) return note("Already done: a course with this title exists.", "/training/catalogue");
+            }
+            case "START_CAREER_PATH" -> {
+                String pid = s.pathAssignments.stream().filter(a -> a.employeeId().equals(c.employeeId()) && a.pathId().endsWith("-" + pl.get("target")) && a.pathId().startsWith("CAREER-")).map(PathAssign::pathId).findFirst().orElse(null);
+                if (pid != null) return note("Already done: this path is in your learning paths.", base + "/paths");
+            }
+            case "ASSIGN_ONBOARDING" -> {
+                Set<String> done = s.pathAssignments.stream().filter(a -> a.pathId().startsWith("ONB-")).map(a -> a.employeeId().toString()).collect(Collectors.toSet());
+                if (done.containsAll(strings(pl.get("employeeIds")))) return note("Already done: everyone listed has an onboarding path.", base + "/onboarding");
+            }
+            case "DRAFT_COURSE" -> {
+                if (((Number) career.draftPreview(String.valueOf(pl.get("skillId"))).get("existing")).intValue() > 0) return note("No longer needed: a course now covers this skill.", "/training/skills");
+                Integer drafted = jdbc.queryForObject("select count(*) from skill_course_link l join course c on c.course_id = l.course_id where l.skill_id = ? and l.source = 'AI_DRAFT' and c.origin = 'AI_DRAFT'", Integer.class, pl.get("skillId"));
+                if (drafted != null && drafted > 0) return note("Already done: a draft for this skill is waiting for review.", "/training/skills");
             }
             default -> {}
         }
@@ -521,6 +593,14 @@ public class Actions {
             case "CREATE_COURSE" -> {
                 var r = catalogue.create(c, new CatalogueController.CourseBody(String.valueOf(pl.get("provider")), String.valueOf(pl.get("title")), null, String.valueOf(pl.get("category")), new BigDecimal(String.valueOf(pl.get("durationHours"))), new BigDecimal(String.valueOf(pl.get("costEur"))), String.valueOf(pl.get("url")), null));
                 out.put("courseId", r.get("id")); out.put("route", "/training/catalogue");
+            }
+            case "START_CAREER_PATH" -> out.putAll(career.start(c, (String) pl.get("current"), String.valueOf(pl.get("target"))));
+            case "ASSIGN_ONBOARDING" -> out.putAll(career.assignOnboarding(c, strings(pl.get("employeeIds"))));
+            case "DRAFT_COURSE" -> {
+                var r = career.draftFor(c, String.valueOf(pl.get("skillId")), false);
+                @SuppressWarnings("unchecked") Map<String, Object> d = (Map<String, Object>) r.get("draft");
+                if (d == null) throw ApiException.conflict("COURSE_EXISTS", "A catalogue course already covers this skill");
+                out.put("draftId", d.get("id")); out.put("title", d.get("title")); out.put("route", "/training/skills");
             }
             case "SEND_REPORT" -> {
                 c.require("TRAINING");

@@ -210,6 +210,9 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
         <p>@if (result()['enrolledIn']?.length) { {{ 'Enrolled in: {names}.' | tx: { names: result()['enrolledIn'].join(', ') } }} }
           @if (result()['requestIds']?.length) { {{ 'Submitted: {ids}.' | tx: { ids: result()['requestIds'].join(', ') } }} }
           @else if (result()['enrolledIn']) { }
+          @else if (action().kind === 'START_CAREER_PATH') { {{ 'Your path “{name}” is saved in your learning paths; you are enrolled in {n} free course(s).' | tx: { name: result()['name'], n: result()['enrolled'] } }} }
+          @else if (action().kind === 'ASSIGN_ONBOARDING') { {{ '{n} newcomer(s) got their onboarding path and were notified.' | tx: { n: result()['assigned'] } }} }
+          @else if (action().kind === 'DRAFT_COURSE') { {{ 'Draft “{title}” saved. Review and publish it on the Skills screen.' | tx: { title: result()['title'] } }} }
           @else if (result()['enrolled']) { {{ 'You are enrolled in “{title}”. It is listed under My courses in My training.' | tx: { title: result()['title'] } }} }
           @else if (action().kind === 'WITHDRAW_REQUEST') { {{ 'Request {id} was withdrawn.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'APPROVE_REQUEST') { {{ 'Request {id} was approved.' | tx: { id: result()['requestId'] } }} }

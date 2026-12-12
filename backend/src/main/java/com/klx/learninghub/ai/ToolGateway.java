@@ -31,10 +31,11 @@ public class ToolGateway {
     private final JdbcTemplate jdbc; private final IfcamService ifcam; private final AuditService audit;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
-    public ToolGateway(DataService data, ScopeService scope, ComplianceEngine engine, KpiService kpis, JdbcTemplate jdbc, IfcamService ifcam, AuditService audit, ExtraTools extra) {
+    public ToolGateway(DataService data, ScopeService scope, ComplianceEngine engine, KpiService kpis, JdbcTemplate jdbc, IfcamService ifcam, AuditService audit, ExtraTools extra, CareerTools careerTools) {
         this.data = data; this.scope = scope; this.engine = engine; this.kpis = kpis; this.jdbc = jdbc; this.ifcam = ifcam; this.audit = audit;
         register();
         extra.register(this);
+        careerTools.register(this);
     }
 
     void add(String name, String desc, List<String> roles, Function<Ctx, ToolResult> fn) { reg(name, desc, roles, fn); }

@@ -240,21 +240,21 @@ The assistant ran without a language model (deterministic answers). Cases are ex
 
 | Role | Expected | Result | Observed |
 |---|---|---|---|
-| Employee | GET /employees/ec2d20c6-1cf5-4f11-b9cd-1d4c6 -> 200 | PASS | 200 |
-| Employee | GET /employees/2f1337a6-59be-4aaf-8dcb-fc94a -> 403 | PASS | 404 |
-| Employee | GET /employees/2f1337a6-59be-4aaf-8dcb-fc94a -> 403 | PASS | 403 |
+| Employee | GET /employees/90d2384c-1ced-4dae-bf53-26a7e -> 200 | PASS | 200 |
+| Employee | GET /employees/6a82e16c-aaa0-4420-b630-c60ee -> 403 | PASS | 404 |
+| Employee | GET /employees/6a82e16c-aaa0-4420-b630-c60ee -> 403 | PASS | 403 |
 | Employee | PUT /configuration -> 403 | PASS | 403 |
 | Employee | POST /certifications/CERT061/validation -> 403 | PASS | 403 |
 | Employee | GET /approvals -> 403 | PASS | 403 |
-| Manager | GET /employees/ec2d20c6-1cf5-4f11-b9cd-1d4c6 -> 200 | PASS | 200 |
-| Manager | GET /employees/2f1337a6-59be-4aaf-8dcb-fc94a -> 404 | PASS | 404 |
+| Manager | GET /employees/90d2384c-1ced-4dae-bf53-26a7e -> 200 | PASS | 200 |
+| Manager | GET /employees/6a82e16c-aaa0-4420-b630-c60ee -> 404 | PASS | 404 |
 | Manager | GET /compliance -> 404 | PASS | 404 |
 | Manager | GET /imports -> 403 | PASS | 403 |
 | Manager | POST /ifcam/synchronizations -> 403 | PASS | 403 |
-| Training | GET /employees/2f1337a6-59be-4aaf-8dcb-fc94a -> 200 | PASS | 200 |
+| Training | GET /employees/6a82e16c-aaa0-4420-b630-c60ee -> 200 | PASS | 200 |
 | Training | GET /imports -> 200 | PASS | 200 |
 | Finance | GET /approvals -> 200 | PASS | 200 |
-| Finance | GET /employees/ec2d20c6-1cf5-4f11-b9cd-1d4c6 -> 403 | PASS | 403 |
+| Finance | GET /employees/90d2384c-1ced-4dae-bf53-26a7e -> 403 | PASS | 403 |
 | Finance | GET /dashboards -> 403 | PASS | 403 |
 | Finance | GET /compliance -> 403 | PASS | 403 |
 | Finance | GET /certifications -> 403 | PASS | 403 |

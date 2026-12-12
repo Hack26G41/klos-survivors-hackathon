@@ -100,6 +100,15 @@ public final class Understand {
     // ------------------------------------------------------------------ main entry
     private static final Pattern COURSE_LENGTH = Pattern.compile("\\b(how many hours|how long (does|is|will)|what is the duration of|duration of|combien d[' ]?heures|combien de temps|quelle est la duree (de|du)|quantas horas|quanto tempo|qual e a duracao (de|do|da))\\b(?!.*\\b(i|my|we|team|spent|j'ai|mes|eu|minhas)\\b)");
 
+    /** Set by CareerTools: the position or skill id named in a question, or null. */
+    public static volatile java.util.function.Function<String, String> positionIn = t -> null, skillIn = t -> null;
+    private static final Pattern CAREER = Pattern.compile("\\b(career path|my career|career plan|next step in my career|plano de carreira|plan de carri[eè]re|ma carri[eè]re|minha carreira)\\b");
+    private static final Pattern CAREER_MOVE = Pattern.compile("\\b(become|becoming|move (in)?to|moving (in)?to|grow into|get promoted|promotion|promoted to|next step|path to|plan my path|reach|evolve|devenir|tornar|evoluir|passer)\\b");
+    private static final Pattern ONBOARDING = Pattern.compile("\\b(onboard\\w*|new joiners?|newcomers?|new hires?|new starters?|nouveaux arrivants|nouvel arrivant|int[eé]gration|acolhimento|rec[eé]m[- ]chegados|novos colaboradores)\\b");
+    private static final Pattern WORKFORCE = Pattern.compile("\\b(senior\\w*|juniors?|seniority|hire|hiring|recruit\\w*|workforce|skills? gaps?|skills? coverage|skills? matrix|skills? map|talent|succession|promot\\w*|embauch\\w*|recrut\\w*|contratar|s[eé]niors?|compet[eê]nc\\w*)\\b");
+    private static final Pattern DRAFT = Pattern.compile("\\b(draft|design|write|build|create|prepare|r[eé]diger|cr[eé]er|criar|preparar)\\b.*\\b(course|training|module|formation|curso|forma[cç][aã]o)\\b");
+    private static final Pattern UNCOVERED = Pattern.compile("\\b(uncovered|no course|without (a )?course|not covered|missing courses?|sans cours|aucun cours|pas de cours|non couvertes?|sem curso|nenhum curso|sem cursos|n[aã]o cobert[ao]s?)\\b");
+
     public static Parsed parse(String role, String question, Memory mem, LocalDate ref, Set<String> buNames) {
         String q = question == null ? "" : question.strip(); String m = Lang.norm(q); String lang = Lang.detect(q);
         if (m.isBlank()) return null;
@@ -181,6 +190,9 @@ public final class Understand {
             return p("COMPARE", lang, a("topic", two[0], "topic2", two[1]), "get_course_details=" + two[0], "get_course_details=" + two[1]);
         }
         String goal = topicOf(q.replaceAll("(?i)\\b(i )?(want|would like)( to)?\\b|\\b(move|moving|transition|grow|get) (into|to|in)\\b|\\b(become|becoming) an?\\b|\\bdevenir\\b|\\btornar[- ]me\\b", " "));
+        String position = positionIn.apply(q);
+        if (position != null && (Lang.has(m, "GOAL") || CAREER_MOVE.matcher(m).find() || CAREER.matcher(m).find())) return p("CAREER_PLAN", lang, a("target", position), "plan_career_path=" + position);
+        if (CAREER.matcher(m).find()) return p("CAREER_PLAN", lang, a(), "plan_career_path=");
         if (Lang.has(m, "GOAL") && !goal.isEmpty()) return p("GOAL_PLAN", lang, a("topic", goal), "plan_learning_goal=" + goal);
         if (Lang.has(m, "DETAILS") && !topic.isEmpty()) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
         if (Lang.has(m, "REMIND") && m.matches(".*\\b(me|moi|mim|myself|nous)\\b.*") && (Lang.has(m, "DEADLINE") || m.contains("before") || m.contains("avant") || m.contains("antes")))
@@ -237,6 +249,8 @@ public final class Understand {
         List<String> ids = Lang.requestIds(q); String topic = topicOf(q);
         boolean back = Lang.refersBack(m) || Lang.ordinal(m) != 0;
 
+        if (ONBOARDING.matcher(m).find()) return p("ONBOARDING", lang, a(), "get_onboarding_status=");
+        if (WORKFORCE.matcher(m).find() && !Lang.has(m, "APPROVE")) return p("WORKFORCE", lang, a(), "get_workforce_summary=");
         if (Lang.has(m, "DELEGATE")) { LocalDate until = dateOf(m, ref); return p("DELEGATE", lang, a("topic", topic, "until", until == null ? null : until.toString()), "get_delegation_candidates="); }
         if (Lang.has(m, "REJECT") && (!ids.isEmpty() || back)) {
             String reason = reasonOf(q);
@@ -287,6 +301,11 @@ public final class Understand {
         if (Lang.has(m, "APPROVE") && (!ids.isEmpty() || back)) return p("APPROVE", lang, a("requestIds", !ids.isEmpty() ? ids : pick(mem.requestIds(), Lang.ordinal(m))), "get_pending_approvals=");
         if (Lang.has(m, "WAITFORME") || (m.contains("approval") || m.contains("approbation") || m.contains("aprovac")) && (Lang.has(m, "WAITING") || m.contains("queue") || m.contains("escalat")))
             return p("APPROVALS", lang, a(), "get_pending_approvals=");
+        String skill = skillIn.apply(q);
+        if (skill != null && DRAFT.matcher(m).find() && !m.matches(".*(provider|https?://|fournisseur|fornecedor).*")) return p("DRAFT_COURSE", lang, a("skill", skill), "get_skill_gaps=" + skill);
+        if (UNCOVERED.matcher(m).find() && (m.contains("skill") || m.contains("compet"))) return p("DRAFT_COURSE", lang, a(), "get_skill_gaps=");
+        if (ONBOARDING.matcher(m).find()) return p("ONBOARDING", lang, a(), "get_onboarding_status=");
+        if (WORKFORCE.matcher(m).find() && !Lang.has(m, "APPROVE")) return p("WORKFORCE", lang, a(), "get_workforce_summary=");
         if (Lang.has(m, "ADDCOURSE")) return p("CREATE_COURSE", lang, a("text", q, "hours", num(HOURS, q), "cost", cost(q), "url", first(URL, q)), "search_training_catalogue=" + topicOf(q.replaceAll("(?i)add (a )?course|create (a )?course|new course", "")));
         if (Lang.has(m, "CATALOGUE") && (m.contains("enrol") || m.contains("without") || m.contains("sans") || m.contains("sem") || m.contains("never") || m.contains("no ")) && !m.contains("suspend"))
             return p("CATALOGUE_HEALTH", lang, a("kind", "NO_ENROLMENTS"), "get_catalogue_health=NO_ENROLMENTS");

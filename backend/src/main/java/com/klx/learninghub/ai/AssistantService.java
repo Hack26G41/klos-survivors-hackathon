@@ -267,7 +267,7 @@ public class AssistantService {
             Map.entry("get_company_compliance", "Calculating company compliance"), Map.entry("get_compliance_by_business_unit", "Comparing business units"),
             Map.entry("get_overdue_obligations", "Looking up overdue obligations"), Map.entry("get_training_kpis", "Reading training indicators"),
             Map.entry("get_training_hours", "Reading training hours"), Map.entry("get_training_request_statistics", "Reading request statistics"),
-            Map.entry("search_training_catalogue", "Searching the catalogue"), Map.entry("get_ifcam_change_summary", "Reading the latest IFCAM run"),
+            Map.entry("search_training_catalogue", "Searching the catalogue"), Map.entry("plan_career_path", "Planning your career path"), Map.entry("get_onboarding_status", "Checking newcomers"), Map.entry("get_workforce_summary", "Reading the skills map"), Map.entry("get_skill_gaps", "Looking for skills without a course"), Map.entry("get_ifcam_change_summary", "Reading the latest IFCAM run"),
             Map.entry("get_import_diagnostics", "Reading import diagnostics"), Map.entry("get_authorized_audit_events", "Reading the audit trail"),
             Map.entry("get_business_configuration", "Reading the configuration"));
 
