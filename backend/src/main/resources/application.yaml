@@ -12,14 +12,12 @@ spring:
       max-file-size: 50MB
       max-request-size: 60MB
   ai:
-    ollama:
-      base-url: ${OLLAMA_URL:http://localhost:11434}
-      init:
-        pull-model-strategy: never
+    openai:
+      # Placeholder keeps startup working without a key; ChatService then never calls the model.
+      api-key: ${OPENAI_API_KEY:unset}
       chat:
         options:
-          model: ${OLLAMA_MODEL:llama3.1}
-          temperature: 0.1
+          model: ${OPENAI_MODEL:gpt-6-sol}
     retry:
       max-attempts: 1
     model:

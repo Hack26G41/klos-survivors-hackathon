@@ -4,7 +4,7 @@ Training management hub for the KLX Hackathon 2026: Employee, Manager, Training 
 
 | Part | Where | Stack |
 |---|---|---|
-| API | [`backend/`](backend) | Spring Boot 4.2, Java 21, Spring JDBC + Flyway, PostgreSQL 16, Spring Security (JWT + HttpOnly refresh cookie), Spring AI (Ollama) |
+| API | [`backend/`](backend) | Spring Boot 4.2, Java 21, Spring JDBC + Flyway, PostgreSQL 16, Spring Security (JWT + HttpOnly refresh cookie), Spring AI (OpenAI) |
 | Web | [`frontend/`](frontend) | Angular 22 standalone components, built on the supplied UI kit (blueprint design, light/dark) |
 | Scripts | [`scripts/`](scripts) | `dev-db.sh` local PostgreSQL, `login.sh` token helper, `smoke.py` API acceptance smoke |
 
@@ -35,9 +35,9 @@ cp .env.example .env     # set the three secrets; never commit .env
 docker compose up --build   # web on http://localhost:4200 (written but untested: no Docker daemon was available)
 ```
 
-### Optional local model
+### Optional OpenAI model
 
-Without Ollama the assistant answers deterministically from the same typed tools and says so ("Deterministic" under *How was this answered?*). To phrase answers with a local model: `ollama pull llama3.1`, then set `OLLAMA_URL`/`OLLAMA_MODEL`. The model never sees data outside the caller's scope and the code checks its numbers against tool results (not yet exercised against a real model).
+Without an API key the assistant answers deterministically from the same typed tools and says so ("Deterministic" under *How was this answered?*). To phrase answers with an OpenAI model, set `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-6-sol`) in `.env` or the environment. The model never sees data outside the caller's scope and the code checks its numbers against tool results. The tool results for the question are sent to OpenAI, so they leave this machine.
 
 ## Tests and checks
 
@@ -59,13 +59,13 @@ python3 scripts/smoke.py                   # API acceptance smoke (needs a fresh
 | `KLX_DEMO_PASSWORD`, `KLX_DEMO_ENABLED` | Demo accounts for the four roles | `Demo!2026`, `true` |
 | `KLX_COOKIE_SECURE` | Mark the refresh cookie `Secure` (set `true` behind HTTPS) | `false` |
 | `KLX_AUTOLOAD` | Import the data folder on start | `true` |
-| `OLLAMA_URL`, `OLLAMA_MODEL`, `KLX_AI_ENABLED` | Optional local model | disabled if unreachable |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `KLX_AI_ENABLED` | Optional OpenAI model | disabled without a key |
 
 Keep the participant archive, raw files, generated personal data and credentials out of Git. `data/` and `.env` are ignored.
 
 ## What is and is not covered
 
-Read [`docs/acceptance/execution-report.md`](docs/acceptance/execution-report.md) before trusting any claim. In short: the API smoke passes for AT01-AT17 where it can be checked without organizer golden outputs; Ollama-dependent behavior, expiry transitions over advancing time, a clean-room VM run and Kubernetes/Azure delivery are **NOT RUN**.
+Read [`docs/acceptance/execution-report.md`](docs/acceptance/execution-report.md) before trusting any claim. In short: the API smoke passes for AT01-AT17 where it can be checked without organizer golden outputs; model-dependent behavior, expiry transitions over advancing time, a clean-room VM run and Kubernetes/Azure delivery are **NOT RUN**.
 
 ## QA pass 1
 

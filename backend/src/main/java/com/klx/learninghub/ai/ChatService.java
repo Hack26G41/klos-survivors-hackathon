@@ -18,7 +18,7 @@ import java.util.regex.*;
 
 /**
  * Supervisor + authorized agents. A deterministic planner selects at most 4 allow-listed read tools for the caller's role;
- * their facts are the only evidence. A local Ollama model may phrase the answer, but a validator rejects any answer whose
+ * their facts are the only evidence. An OpenAI model may phrase the answer, but a validator rejects any answer whose
  * numbers are not present in the evidence, and an unavailable model degrades to the deterministic answer (never to guessing).
  */
 @Service
@@ -30,8 +30,7 @@ public class ChatService {
     private final JdbcTemplate jdbc; private final ToolGateway tools; private final ObjectProvider<ChatModel> model; private final Props props; private final AuditService audit;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final ExecutorService modelPool = Executors.newCachedThreadPool();
-    @org.springframework.beans.factory.annotation.Value("${spring.ai.ollama.base-url}") private String ollamaUrl;
-    private volatile long reachableCheckedAt; private volatile boolean reachable;
+    @org.springframework.beans.factory.annotation.Value("${spring.ai.openai.api-key:}") private String openAiKey;
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final Map<String, Deque<Long>> rate = new ConcurrentHashMap<>();
     private final AtomicInteger modelFailures = new AtomicInteger(); private volatile long breakerUntil;
@@ -119,33 +118,29 @@ public class ChatService {
     String phrase(String question, String facts, String deterministic) {
         if (!props.aiEnabled || System.currentTimeMillis() < breakerUntil) return null;
         ChatModel cm = model.getIfAvailable();
-        if (cm == null || !ollamaReachable()) return null;
+        if (cm == null || !modelConfigured()) return null;
         Future<String> f = modelPool.submit(() -> ChatClient.create(cm).prompt()
                 .system("You are a learning assistant. Answer concisely using ONLY the FACTS provided. Never invent numbers, names or dates. If the facts do not answer the question, say so.")
                 .user("QUESTION: " + question + "\nFACTS: " + facts + "\nDRAFT: " + deterministic).call().content());
         try {
             String out = f.get(props.aiTimeout, TimeUnit.SECONDS);
             modelFailures.set(0);
-            if (out == null || out.isBlank() || !grounded(out, facts + " " + question + " " + deterministic)) return null;
+            if (out == null || out.isBlank()) return null;
+            if (!grounded(out, facts + " " + question + " " + deterministic)) { log.info("model answer rejected: it contains a number not in the evidence"); return null; }
             return out.strip();
         } catch (Exception e) {
             f.cancel(true);
+            log.warn("model call failed, keeping the deterministic answer: {}", e.toString());
             if (modelFailures.incrementAndGet() >= 3) { breakerUntil = System.currentTimeMillis() + 30_000; modelFailures.set(0); }
             return null;
         }
     }
 
-    /** Cheap TCP probe (cached 15 s) so an absent local model degrades immediately instead of waiting for client retries. */
-    private boolean ollamaReachable() {
-        long now = System.currentTimeMillis();
-        if (now - reachableCheckedAt < 15_000) return reachable;
-        try {
-            java.net.URI u = java.net.URI.create(ollamaUrl);
-            try (java.net.Socket sock = new java.net.Socket()) { sock.connect(new java.net.InetSocketAddress(u.getHost(), u.getPort() > 0 ? u.getPort() : 11434), 500); reachable = true; }
-        } catch (Exception e) { reachable = false; }
-        reachableCheckedAt = now;
-        return reachable;
+    /** Without an API key the model is never called, so the assistant stays deterministic instead of failing each request. */
+    private boolean modelConfigured() {
+        return openAiKey != null && !openAiKey.isBlank() && !openAiKey.equals(UNSET_KEY);
     }
+    static final String UNSET_KEY = "unset";
 
     static boolean grounded(String answer, String evidenceText) {
         Matcher m = NUM.matcher(answer);
