@@ -77,6 +77,12 @@ jobs:
         with:
           name: klx-images-${{ github.sha }}
           path: ${{ runner.temp }}/klx-images
+      - name: Configure the VM and stage its encrypted initial database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash infrastructure/azure/init-config.sh
+          bash infrastructure/azure/stage-initial-seed.sh
       - name: Deploy to the Azure VM and verify health
         run: |
           cd "$RUNNER_TEMP/klx-images"
