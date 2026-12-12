@@ -10,7 +10,7 @@ export type Block =
   | { type: 'chips'; title?: string; items: string[] };
 export interface FollowUp { kind: 'ask' | 'open'; label: string; route?: string }
 export interface SourceRef { label: string; route: string }
-export interface ActionRef { id: string; kind: 'REQUEST_COURSE' | 'REMIND_PEOPLE' | 'OPEN_VIEW'; title: string; status: 'PROPOSED' | 'CONFIRMED' | 'DISMISSED' | 'FAILED'; result?: Record<string, unknown> }
+export interface ActionRef { id: string; kind: 'REQUEST_COURSE' | 'CHOOSE_COURSE' | 'REMIND_PEOPLE' | 'OPEN_VIEW'; title: string; status: 'PROPOSED' | 'CONFIRMED' | 'DISMISSED' | 'FAILED'; result?: Record<string, unknown> }
 export interface Meta { mode?: string; period?: string; steps?: Step[]; evidenceCount?: number; evidence?: string[]; asOf?: string; refused?: string; suggestions?: string[]; aiModelAvailable?: boolean }
 export interface Message {
   id: string; role: 'user' | 'assistant'; content: string | null; status: string; createdAt?: string; meta?: Meta;

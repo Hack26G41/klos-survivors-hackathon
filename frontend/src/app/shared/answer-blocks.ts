@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Api, toProblem } from '../core/api';
 import { ActionRef, Block } from '../core/assistant';
@@ -88,6 +88,7 @@ export class AnswerBlocks {
   protected query(route: string): Record<string, string> { const q = route.split('?')[1]; return q ? Object.fromEntries(new URLSearchParams(q)) : {}; }
 }
 
+interface CourseOption { courseId: string; title: string; provider?: string; costEur: number; durationHours: number }
 interface Preview { payload: Record<string, any>; notes?: string[]; preview?: { count: number; willSkip: number; recipients: { name: string; overdue: number }[] } }
 
 /** A proposed action. Nothing is written until Confirm; the server runs the same validation, permissions and audit as the normal screens. */
@@ -107,6 +108,20 @@ interface Preview { payload: Record<string, any>; notes?: string[]; preview?: { 
             <label class="lbl" [for]="'j' + action().id">{{ 'Justification' | tx }}</label>
             <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
           }
+          @if (action().kind === 'CHOOSE_COURSE') {
+            <fieldset class="choices">
+              <legend class="lbl">{{ 'Which course do you want?' | tx }}</legend>
+              @for (o of options(); track o.courseId) {
+                <label class="choice" [class.on]="chosen() === o.courseId">
+                  <input type="radio" [name]="'c' + action().id" [value]="o.courseId" [checked]="chosen() === o.courseId" (change)="chosen.set(o.courseId)" />
+                  <span class="ct">{{ o.title }}</span>
+                  <span class="cm">{{ o.provider }} · {{ +o.costEur > 0 ? (o.costEur + ' €') : ('Free' | tx) }} · {{ '{n} h' | tx: { n: +o.durationHours } }}</span>
+                </label>
+              }
+            </fieldset>
+            <label class="lbl" [for]="'j' + action().id">{{ 'Justification (optional)' | tx }}</label>
+            <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
+          }
           @if (p.preview; as r) {
             <p><strong>{{ '{n} people will be reminded' | tx: { n: r.count - r.willSkip } }}</strong>
               @if (r.willSkip) { · {{ '{n} will be skipped (already reminded).' | tx: { n: r.willSkip } }} }</p>
@@ -116,12 +131,13 @@ interface Preview { payload: Record<string, any>; notes?: string[]; preview?: { 
         }
         @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
         <div class="row">
-          @if (!pv() && action().kind !== 'OPEN_VIEW') { <button ui-button size="sm" variant="soft" type="button" [disabled]="busy()" (click)="load()">{{ 'Preview' | tx }}</button> }
-          <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || (!pv() && action().kind !== 'OPEN_VIEW')" (click)="confirm()">{{ (action().kind === 'OPEN_VIEW' ? 'Open' : 'Confirm') | tx }}</button>
+          @if (!pv() && action().kind !== 'OPEN_VIEW' && action().kind !== 'CHOOSE_COURSE') { <button ui-button size="sm" variant="soft" type="button" [disabled]="busy()" (click)="load()">{{ 'Preview' | tx }}</button> }
+          <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || (!pv() && action().kind !== 'OPEN_VIEW') || (action().kind === 'CHOOSE_COURSE' && !chosen())" (click)="confirm()">{{ confirmLabel() | tx }}</button>
           <button ui-button size="sm" variant="ghost" type="button" [disabled]="busy()" (click)="dismiss()">{{ 'Dismiss' | tx }}</button>
         </div>
       } @else if (state() === 'CONFIRMED') {
-        <p>@if (result()['requestId']) { {{ 'Request {id} was submitted to your manager.' | tx: { id: result()['requestId'] } }} }
+        <p>@if (result()['requestId'] && result()['title']) { {{ 'Your request for “{title}” was submitted to your manager.' | tx: { title: result()['title'] } }} }
+          @else if (result()['requestId']) { {{ 'Request {id} was submitted to your manager.' | tx: { id: result()['requestId'] } }} }
           @else if (result()['sent'] !== undefined) { {{ '{sent} reminders sent, {skipped} skipped.' | tx: { sent: result()['sent'], skipped: result()['skipped'] } }} }
           @else { {{ 'Done.' | tx }} }</p>
       } @else if (state() === 'FAILED') { <p class="err">{{ error() || ('This action could not be completed.' | tx) }}</p> }
@@ -134,9 +150,13 @@ interface Preview { payload: Record<string, any>; notes?: string[]; preview?: { 
     .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0; font-size: 13px; } .kv dt { color: var(--ink-3); } .kv dd { margin: 0; }
     .lbl { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; } .ta { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; }
     .names { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+    .choices { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+    .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+    .choice.on { border-color: var(--brand); background: var(--brand-soft); }
+    .choice input { grid-row: span 2; margin-top: 3px; } .ct { font-size: 14px; font-weight: 600; } .cm { grid-column: 2; font-size: 12px; color: var(--ink-3); }
   `,
 })
-export class ActionCard {
+export class ActionCard implements OnInit {
   private readonly api = inject(Api); private readonly router = inject(Router);
   readonly action = input.required<ActionRef>();
   readonly changed = output<ActionRef>();
@@ -145,6 +165,12 @@ export class ActionCard {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly local = signal<Partial<ActionRef>>({});
+  protected readonly chosen = signal<string | null>(null);
+  protected options = (): CourseOption[] => (this.pv()?.payload['options'] ?? []) as CourseOption[];
+  protected confirmLabel = () => (this.action().kind === 'OPEN_VIEW' ? 'Open' : this.action().kind === 'CHOOSE_COURSE' ? 'Submit request' : 'Confirm');
+
+  /** A course choice is only useful with its options on screen, so they load straight away instead of behind Preview. */
+  ngOnInit(): void { if (this.action().kind === 'CHOOSE_COURSE' && this.action().status === 'PROPOSED') this.load(); }
   protected state = () => (this.local().status ?? this.action().status);
   protected result = (): Record<string, any> => (this.local().result ?? this.action().result ?? {}) as Record<string, any>;
   protected stateLabel = () => ({ PROPOSED: 'Waiting for you', CONFIRMED: 'Done', DISMISSED: 'Dismissed', FAILED: 'Failed' })[this.state()];
@@ -158,7 +184,9 @@ export class ActionCard {
   }
   protected confirm(): void {
     this.busy.set(true); this.error.set('');
-    this.api.post<{ status: ActionRef['status']; result: Record<string, unknown> }>(`/assistant/actions/${this.action().id}/confirm`, this.action().kind === 'REQUEST_COURSE' ? { justification: this.just() } : {}).subscribe({
+    const kind = this.action().kind;
+    const body = kind === 'REQUEST_COURSE' ? { justification: this.just() } : kind === 'CHOOSE_COURSE' ? { courseId: this.chosen(), justification: this.just() } : {};
+    this.api.post<{ status: ActionRef['status']; result: Record<string, unknown> }>(`/assistant/actions/${this.action().id}/confirm`, body).subscribe({
       next: (r) => {
         this.local.set({ status: 'CONFIRMED', result: r.result }); this.busy.set(false); this.changed.emit({ ...this.action(), status: 'CONFIRMED', result: r.result });
         if (this.action().kind === 'OPEN_VIEW' && typeof r.result['route'] === 'string') this.router.navigateByUrl(r.result['route']);

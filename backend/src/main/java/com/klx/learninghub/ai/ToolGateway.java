@@ -135,9 +135,17 @@ public class ToolGateway {
         reg("get_training_hours", "Authorized total and average observed hours.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> Map.of("totalHours", k.get("totalHours"), "averageHours", k.get("averageHours"))));
         reg("get_training_request_statistics", "Authorized request and implementation metrics.", List.of("MANAGER", "TRAINING"), x -> kpiTool(x, k -> Map.of("trainingRequests", k.get("trainingRequests"), "approvedRequests", k.get("approvedRequests"), "implementedTrainings", k.get("implementedTrainings"), "implementationRate", k.get("implementationRate"))));
         reg("search_training_catalogue", "Search active authorized catalogue.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
-            String q = x.str("query") == null ? "" : x.str("query").toLowerCase();
-            var l = x.s().courses.values().stream().filter(c -> c.orderable() && (q.isEmpty() || String.valueOf(c.title()).toLowerCase().contains(q) || String.valueOf(c.category()).toLowerCase().contains(q))).limit(x.limit()).map(Views::course).toList();
-            return ok(x, l, "Found " + l.size() + " matching active course(s).", l.stream().map(m -> "course:" + m.get("id")).toList());
+            String q = x.str("query") == null ? "" : x.str("query").strip();
+            var all = CatalogueSearch.rank(x.s().courses.values().stream().filter(Course::orderable).toList(), q);
+            var l = all.stream().limit(x.limit()).map(Views::course).toList();
+            String summary;
+            if (q.isEmpty()) summary = "Found " + Text.plural(all.size(), "active course", "active courses") + ".";
+            else if (all.isEmpty()) summary = "No active course matches “" + q + "”.";
+            else {
+                List<String> names = all.stream().limit(5).map(c -> "“" + c.title() + "”").toList();
+                summary = "Found " + Text.plural(all.size(), "active course", "active courses") + " matching “" + q + "”: " + String.join(", ", names) + (all.size() > 5 ? " and " + (all.size() - 5) + " more" : "") + ".";
+            }
+            return ok(x, l, summary, l.stream().map(m -> "course:" + m.get("id")).toList());
         });
         reg("get_course_details", "Read one authorized active course.", List.of("EMPLOYEE", "MANAGER", "TRAINING"), x -> {
             Course c = x.str("courseId") == null ? null : x.s().courses.get(x.str("courseId"));

@@ -46,7 +46,7 @@ public class AssistantService {
     public record StreamBody(String message, String mentionEmployeeId, Boolean regenerate, Boolean editLast, String clientRequestId) {}
     public record PatchBody(String title, Boolean pinned) {}
     public record FeedbackBody(String rating, String reason) {}
-    public record ConfirmBody(String justification) {}
+    public record ConfirmBody(String justification, String courseId) {}
 
     // ------------------------------------------------------------------ capabilities and settings
     public Map<String, Object> capabilities(Caller c) {
@@ -312,7 +312,7 @@ public class AssistantService {
                 String label = toolLabel(p[0]);
                 emit(em, "phase", Map.of("id", "LOOKUP", "label", label + "…"));
                 emit(em, "tool_start", Map.of("tool", p[0], "label", label, "index", idx));
-                Map<String, Object> args = new LinkedHashMap<>(); if (p[1] != null) args.put("query", p[1]); args.put("limit", 5); if (mention != null) args.put("employeeId", mention.toString());
+                Map<String, Object> args = new LinkedHashMap<>(); if (p[1] != null) args.put("query", p[1]); args.put("limit", "search_training_catalogue".equals(p[0]) ? MAX_COURSE_CHOICES : 5); if (mention != null) args.put("employeeId", mention.toString());
                 long t0 = System.currentTimeMillis();
                 Map<String, Object> step = new LinkedHashMap<>(); step.put("tool", p[0]); step.put("label", label);
                 try {
@@ -329,7 +329,14 @@ public class AssistantService {
             emit(em, "phase", Map.of("id", "WRITING", "label", "Writing the answer…"));
             String answer = sentences.isEmpty() ? "I could not find authorized data to answer that question." : String.join(" ", sentences);
             String mode = "DETERMINISTIC";
-            List<Map<String, Object>> actions = propose(c, results);
+            boolean topical = plan.stream().anyMatch(p -> "search_training_catalogue".equals(p[0]) && p[1] != null && !p[1].isBlank());
+            List<Map<String, Object>> actions = propose(c, results, topical);
+            String hint = courseHint(actions);
+            if (hint != null) {
+                answer = answer + " " + hint;
+                // The choice card lists the same courses, so the table would only repeat them.
+                if (actions.stream().anyMatch(a -> "CHOOSE_COURSE".equals(a.get("kind")))) built.blocks().removeIf(bl -> "Matching courses".equals(bl.get("title")));
+            }
             // Model phrasing is skipped when an action is proposed or the text claims a write happened: the assistant must never say it did something it did not.
             String phrased = actions.stream().anyMatch(a -> !"OPEN_VIEW".equals(a.get("kind"))) ? null : chat.phrase(question, Json.write(facts), answer);
             if (phrased != null && !WRITE_CLAIM.matcher(phrased).find()) { answer = phrased; mode = "MODEL"; }
@@ -380,8 +387,25 @@ public class AssistantService {
 
     // ------------------------------------------------------------------ action proposals (nothing is written until the person confirms)
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> propose(Caller c, Map<String, ToolResult> results) {
+    private List<Map<String, Object>> propose(Caller c, Map<String, ToolResult> results, boolean topical) {
         List<Map<String, Object>> out = new ArrayList<>(); Snapshot s = data.get();
+        ToolResult found = results.get("search_training_catalogue");
+        if (c.is("EMPLOYEE") && topical && found != null && found.data() instanceof List<?> l && !l.isEmpty()) {
+            List<Map<String, Object>> options = new ArrayList<>();
+            for (Object o : l) {
+                Course course = s.courses.get(String.valueOf(((Map<String, Object>) o).get("id")));
+                if (course == null || !course.orderable() || hasOpenRequest(s, c, course)) continue;
+                options.add(courseOption(course));
+            }
+            if (options.size() == 1) {
+                Map<String, Object> pl = new LinkedHashMap<>(options.get(0)); pl.put("justification", "I would like to take “" + pl.get("title") + "”.");
+                out.add(Map.of("kind", "REQUEST_COURSE", "title", "Request “" + pl.get("title") + "”", "payload", pl, "hint", "You can request it below."));
+            } else if (options.size() > 1) {
+                out.add(Map.of("kind", "CHOOSE_COURSE", "title", "Choose a course to request", "payload", Map.of("options", options), "hint", "Pick the one you want below and I will submit the request."));
+            } else {
+                out.add(Map.of("kind", "OPEN_VIEW", "title", "Open my requests", "payload", Map.of("route", "/employee/requests"), "hint", "You already have a request for each of them."));
+            }
+        }
         ToolResult pend = results.get("get_my_pending_training");
         if (c.is("EMPLOYEE") && pend != null && pend.data() instanceof List<?> l) {
             for (Object o : l) {
@@ -410,6 +434,23 @@ public class AssistantService {
         return out;
     }
 
+    static final int MAX_COURSE_CHOICES = 10;
+
+    private static boolean hasOpenRequest(Snapshot s, Caller c, Course course) {
+        return s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && !"REJECTED".equals(r.state()));
+    }
+
+    private static Map<String, Object> courseOption(Course course) {
+        Map<String, Object> o = new LinkedHashMap<>(); o.put("courseId", course.courseId()); o.put("title", course.title()); o.put("provider", course.provider());
+        o.put("costEur", course.cost() == null ? BigDecimal.ZERO : course.cost());
+        o.put("durationHours", course.hours() == null ? BigDecimal.ZERO : course.hours().setScale(2, java.math.RoundingMode.HALF_UP));
+        return o;
+    }
+
+    private static String courseHint(List<Map<String, Object>> actions) {
+        return actions.stream().map(a -> (String) a.get("hint")).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
     private Map<String, Object> action(Caller c, String idStr, boolean forUpdate) {
         var rows = jdbc.queryForList("select a.id, a.kind, a.title, a.status, a.payload::text as payload, a.owner_employee_id, a.owner_role, a.result::text as result from assistant_action a join chat_conversation v on v.id = a.conversation_id where a.id = ? and not v.deleted", parse(idStr));
         if (rows.isEmpty()) throw ApiException.notFound();
@@ -427,6 +468,7 @@ public class AssistantService {
                 BigDecimal cost = new BigDecimal(String.valueOf(pl.get("costEur")));
                 out.put("notes", List.of(cost.signum() > 0 ? "This request costs " + cost.toPlainString() + " € and needs your manager, Training and Finance to approve it." : "This request is free and needs your manager and Training to approve it.", "Nothing is submitted until you confirm."));
             }
+            case "CHOOSE_COURSE" -> out.put("notes", List.of("Free courses need your manager and Training to approve them; paid courses also need Finance.", "Nothing is submitted until you choose a course and confirm."));
             case "REMIND_PEOPLE" -> {
                 List<String> ids = (List<String>) pl.get("employeeIds");
                 Map<String, Object> pv = reminders.bulk(c, new ReminderController.BulkBody("PREVIEW", ids));
@@ -440,7 +482,7 @@ public class AssistantService {
 
     public Map<String, Object> confirm(Caller c, String id, ConfirmBody body) {
         var a = action(c, id, true);
-        if ("PROPOSED".equals(a.get("status"))) precheck(c, a);
+        if ("PROPOSED".equals(a.get("status"))) precheck(c, a, body);
         int claimed = jdbc.update("update assistant_action set status = 'CONFIRMED', decided_at = now() where id = ? and status = 'PROPOSED'", parse(id));
         if (claimed == 0) throw ApiException.conflict("ACTION_ALREADY_DECIDED", "This action was already " + String.valueOf(a.get("status")).toLowerCase(Locale.ROOT));
         @SuppressWarnings("unchecked") Map<String, Object> pl = Json.read((String) a.get("payload"), LinkedHashMap.class);
@@ -451,6 +493,13 @@ public class AssistantService {
                     String just = body != null && body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : String.valueOf(pl.get("justification"));
                     var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(String.valueOf(pl.get("courseId")), null, new BigDecimal(String.valueOf(pl.get("costEur"))), new BigDecimal(String.valueOf(pl.get("durationHours"))), just, null));
                     result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id"));
+                }
+                case "CHOOSE_COURSE" -> {
+                    Course course = data.get().courses.get(body.courseId());   // precheck guarantees a listed, still-orderable course
+                    String just = body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : "I would like to take “" + course.title() + "”.";
+                    Map<String, Object> o = courseOption(course);
+                    var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(course.courseId(), null, (BigDecimal) o.get("costEur"), (BigDecimal) o.get("durationHours"), just, null));
+                    result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id")); result.put("courseId", course.courseId()); result.put("title", course.title());
                 }
                 case "REMIND_PEOPLE" -> {
                     @SuppressWarnings("unchecked") List<String> ids = (List<String>) pl.get("employeeIds");
@@ -473,9 +522,17 @@ public class AssistantService {
 
     /** Re-validates just before the write, so a stale proposal cannot duplicate a request or reach a different audience than the one previewed. */
     @SuppressWarnings("unchecked")
-    private void precheck(Caller c, Map<String, Object> a) {
+    private void precheck(Caller c, Map<String, Object> a, ConfirmBody body) {
         Map<String, Object> pl = Json.read((String) a.get("payload"), LinkedHashMap.class);
-        if ("REQUEST_COURSE".equals(a.get("kind"))) {
+        if ("CHOOSE_COURSE".equals(a.get("kind"))) {
+            String chosen = body == null ? null : body.courseId();
+            boolean listed = chosen != null && ((List<Map<String, Object>>) pl.get("options")).stream().anyMatch(o -> chosen.equals(String.valueOf(o.get("courseId"))));
+            if (!listed) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "Choose one of the listed courses", Map.of("courseId", "Choose one of the listed courses"));
+            Course course = data.get().courses.get(chosen);
+            if (course == null || !course.orderable()) throw ApiException.conflict("COURSE_NOT_AVAILABLE", "This course can no longer be requested");
+            Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state <> 'REJECTED'", Integer.class, c.employeeId(), chosen);
+            if (open != null && open > 0) throw ApiException.conflict("REQUEST_ALREADY_EXISTS", "You already have a request for this course");
+        } else if ("REQUEST_COURSE".equals(a.get("kind"))) {
             Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state <> 'REJECTED'", Integer.class, c.employeeId(), String.valueOf(pl.get("courseId")));
             if (open != null && open > 0) throw ApiException.conflict("REQUEST_ALREADY_EXISTS", "You already have a request for this course");
         } else if ("REMIND_PEOPLE".equals(a.get("kind")) && ((List<String>) pl.get("employeeIds")).isEmpty() && pl.get("expectedCount") != null) {
