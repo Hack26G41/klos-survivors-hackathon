@@ -69,7 +69,11 @@ if ! activate; then
     if [[ "${previous[0]:-}" =~ $backend_pattern && "${previous[1]:-}" =~ $frontend_pattern ]]; then
       printf >&2 'Release checks failed. Trying the last healthy application images.\n'
       export KLX_BACKEND_IMAGE="${previous[0]}" KLX_FRONTEND_IMAGE="${previous[1]}"
-      activate || printf >&2 'The previous images did not pass health checks.\n'
+      if activate; then
+        printf 'The new image failed, but the last healthy release is serving successfully.\n'
+        exit 0
+      fi
+      printf >&2 'The previous images did not pass health checks.\n'
     fi
   fi
   exit 1
