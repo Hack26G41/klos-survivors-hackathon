@@ -114,6 +114,24 @@ public class WorkflowController {
         return String.format("R%03d", n);
     }
 
+    /** The requester may take back their own request while it is still pending. */
+    @PostMapping("/training-requests/{id}/withdraw")
+    public Map<String, Object> withdraw(Caller c, @PathVariable String id) {
+        c.require("EMPLOYEE");
+        Snapshot s = data.get();
+        Request r = s.requests.get(id);
+        if (r == null || !r.employeeId().equals(c.employeeId())) { audit.deny(c, "WITHDRAW_DENIED", "training_request", id); throw ApiException.notFound(); }
+        if (!"PENDING".equals(r.state())) throw ApiException.conflict("REQUEST_TERMINAL", "The request is already " + r.state());
+        tx.executeWithoutResult(st -> {
+            int n = jdbc.update("update training_request set state = 'WITHDRAWN', current_stage = null, version = version + 1 where request_id = ? and version = ? and state = 'PENDING'", id, r.version());
+            if (n == 0) throw ApiException.conflict("STALE_VERSION", "The request changed; reload and retry");
+            audit.record(c, "REQUEST_WITHDRAWN", "training_request", id, Map.of("state", r.state(), "stage", String.valueOf(r.stage())), Map.of("state", "WITHDRAWN"));
+        });
+        data.invalidate();
+        Snapshot s2 = data.get();
+        return decorate(Views.request(s2.requests.get(id), s2, false), s2.requests.get(id), s2, c);
+    }
+
     public record DecisionBody(String requestId, String decision, Integer version, String comment) {}
 
     @GetMapping("/approvals")

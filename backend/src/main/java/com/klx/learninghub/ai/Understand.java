@@ -110,11 +110,14 @@ public final class Understand {
         }
         if (Lang.has(m, "GREETING") && Lang.tokens(m).size() <= 4) return p("GREETING", lang, a());
 
+        if ((role.equals("EMPLOYEE") || role.equals("MANAGER")) && Lang.has(m, "BUDGET") && Lang.requestIds(q).isEmpty() && !Lang.any(m, "APPROVE", "REJECT")) return p("SWITCH_ROLE", lang, a("targetRole", "FINANCE"));
+        // one's own learning belongs to the Employee role
+        if (!role.equals("EMPLOYEE") && m.matches(".*\\b(my|mes|meus|minhas) (own )?(trainings?|courses?|certifications?|learning path|formations?|certificats?|formacoes|formacao|cursos|certificacoes)\\b.*") && !Lang.has(m, "TEAM"))
+            return p("SWITCH_ROLE", lang, a("targetRole", "EMPLOYEE"));
         if (role.equals("EMPLOYEE")) return employee(q, m, lang, mem, ref);
-        if (role.equals("MANAGER")) return manager(q, m, lang, mem, ref);
-        if (role.equals("TRAINING")) return training(q, m, lang, mem, ref, buNames);
-        if (role.equals("FINANCE")) return finance(q, m, lang, mem, ref, buNames);
-        return null;
+        Parsed found = role.equals("MANAGER") ? manager(q, m, lang, mem, ref) : role.equals("TRAINING") ? training(q, m, lang, mem, ref, buNames) : role.equals("FINANCE") ? finance(q, m, lang, mem, ref, buNames) : null;
+        List<String> ids = Lang.requestIds(q);   // a request number on its own means "show me that request"
+        return found == null && !ids.isEmpty() ? p("REQUEST_DETAILS", lang, a("requestIds", ids), "get_request_details=") : found;
     }
 
     /** Roles named in the text ("switch to Manager", "as training"): the target of a role switch. */
@@ -138,20 +141,25 @@ public final class Understand {
     private static Parsed employee(String q, String m, String lang, Memory mem, LocalDate ref) {
         Parsed sw = switchRole("EMPLOYEE", m, lang); if (sw != null) return sw;
         List<String> ids = Lang.requestIds(q); String topic = topicOf(q);
-        boolean mentionsRequest = m.matches(".*\\b(requests?|demandes?|pedidos?|pedido|inscriptions?)\\b.*") || !ids.isEmpty();
+        boolean mentionsRequest = Lang.has(m, "MYREQ") || !ids.isEmpty();
 
         if (Lang.has(m, "CANCEL") && (mentionsRequest || !topic.isEmpty() || Lang.refersBack(m)))
-            return p("WITHDRAW", lang, a("requestIds", ids.isEmpty() && Lang.refersBack(m) ? mem.requestIds() : ids, "topic", topic, "ordinal", Lang.ordinal(m)), "get_my_requests=" + topic);
+            {
+            String about = withoutOrdinals(topic);
+            return p("WITHDRAW", lang, a("requestIds", ids.isEmpty() && Lang.refersBack(m) ? mem.requestIds() : ids, "topic", about, "ordinal", Lang.ordinal(m)), "get_my_requests=" + about);
+        }
         if (Lang.has(m, "COMPARE") && !topic.isEmpty()) {
             String[] two = twoTopics(q);
             return p("COMPARE", lang, a("topic", two[0], "topic2", two[1]), "get_course_details=" + two[0], "get_course_details=" + two[1]);
         }
-        if (Lang.has(m, "GOAL") && !topic.isEmpty()) return p("GOAL_PLAN", lang, a("topic", topic), "plan_learning_goal=" + topic);
+        String goal = topicOf(q.replaceAll("(?i)\\b(i )?(want|would like)( to)?\\b|\\b(move|moving|transition|grow|get) (into|to|in)\\b|\\b(become|becoming) an?\\b|\\bdevenir\\b|\\btornar[- ]me\\b", " "));
+        if (Lang.has(m, "GOAL") && !goal.isEmpty()) return p("GOAL_PLAN", lang, a("topic", goal), "plan_learning_goal=" + goal);
         if (Lang.has(m, "DETAILS") && !topic.isEmpty()) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
         if (Lang.has(m, "REMIND") && m.matches(".*\\b(me|moi|mim|myself|nous)\\b.*") && (Lang.has(m, "DEADLINE") || m.contains("before") || m.contains("avant") || m.contains("antes")))
             return p("SET_REMINDER", lang, a("daysBefore", daysBefore(m)), "get_my_next_deadline=");
         if (Lang.has(m, "WHY") && (Lang.has(m, "COMPLIANCE") || Lang.has(m, "OVERDUE") || m.matches(".*\\b(at risk|en danger|em risco|status|statut|estado)\\b.*")))
             return p("WHY_STATUS", lang, a(), "get_my_compliance=", "get_my_pending_training=");
+        if (ownRequests(m)) return p("MY_REQUESTS", lang, a("requestIds", ids), "get_my_requests=");
         if (mentionsRequest && !Lang.has(m, "REQUEST") || mentionsRequest && (Lang.has(m, "WAITING") || Lang.has(m, "STATUS") || Lang.has(m, "APPROVE")) || !ids.isEmpty())
             return p("MY_REQUESTS", lang, a("requestIds", ids, "topic", ids.isEmpty() ? topic : ""), "get_my_requests=" + (ids.isEmpty() ? "" : ""));
         if (Lang.has(m, "WAITING") && !Lang.has(m, "MISSING") && !m.contains("training") && !m.contains("formation") && !m.contains("deadline"))
@@ -168,7 +176,23 @@ public final class Understand {
         // "same for Python", "and for X?" after a course request
         if (!topic.isEmpty() && mem.intent() != null && (mem.intent().equals("REQUEST_COURSE") || mem.intent().equals("COURSE_INFO")) && m.matches("^(same|and|et|e|idem|pareil|mesma|o mesmo|la meme)\\b.*"))
             return p(mem.intent(), lang, a("topic", topic), (mem.intent().equals("COURSE_INFO") ? "get_course_details=" : "search_training_catalogue=") + topic);
+        if (Lang.has(m, "DEADLINE")) return p("NEXT_DEADLINE", lang, a(), "get_my_next_deadline=");
+        if (Lang.has(m, "COMPLIANCE") || Lang.has(m, "STATUS")) return p("MY_STATUS", lang, a(), "get_my_compliance=");
         return null;
+    }
+
+    /** "my requests", "mes demandes", "os meus pedidos": the person means the list of what they already asked for. */
+    static boolean ownRequests(String m) {
+        List<String> t = Lang.tokens(m);
+        for (int i = 1; i < t.size(); i++) {
+            if (!Lang.has(t.get(i), "MYREQ") || t.get(i).equals("request") && i + 1 < t.size() && t.get(i + 1).equals("for")) continue;
+            for (int j = Math.max(0, i - 2); j < i; j++) if (t.get(j).matches("my|mes|meus|minhas|meu|ma")) return true;
+        }
+        return false;
+    }
+
+    private static String withoutOrdinals(String topic) {
+        return String.join(" ", Arrays.stream(topic.split(" ")).filter(w -> !w.matches("last|first|second|third|latest|recent|dernier|derniere|premier|premiere|ultimo|ultima|primeiro|primeira")).toList());
     }
 
     static String[] twoTopics(String q) {
@@ -194,15 +218,19 @@ public final class Understand {
         if (Lang.has(m, "APPROVE") && (!ids.isEmpty() || back)) return p("APPROVE", lang, a("requestIds", !ids.isEmpty() ? ids : pick(mem.requestIds(), Lang.ordinal(m))), "get_pending_approvals=");
         if (Lang.has(m, "WAITFORME") || (Lang.has(m, "APPROVE") || m.contains("approval") || m.contains("approbation") || m.contains("aprovac")) && (Lang.has(m, "WAITING") || m.contains("queue") || m.contains("file")))
             return p("APPROVALS", lang, a(), "get_pending_approvals=");
-        if (Lang.has(m, "ASSIGN") && !topic.isEmpty()) return p("ASSIGN", lang, a("topic", topic), "search_training_catalogue=");
+        String subject = topic.replaceAll("\\b(assign|assigns|assigner|affecte|affecter|atribui|atribua|atribuir|allocate|team|teams|equipe|equipa|everyone|everybody|reports|direct|people|members|them|mandatory|by|until|\\d+)\\b", " ").replaceAll("\\s+", " ").strip();
+        if (Lang.has(m, "ASSIGN") && !subject.isEmpty()) return p("ASSIGN", lang, a("topic", subject), "search_training_catalogue=");
         if (Lang.has(m, "REMIND") && !m.matches(".*\\b(me|moi|mim)\\b.*")) return p("REMIND_TEAM", lang, a(), "get_team_non_compliant_employees=");
-        if (Lang.has(m, "NEEDS") && (Lang.has(m, "LEARN") || m.contains("course") || m.contains("cours") || m.contains("training"))) return p("TEAM_NEEDS", lang, a(), "get_team_needs=");
+        if (Lang.has(m, "NEEDS") && (Lang.has(m, "LEARN") || Lang.has(m, "TEAM") || m.contains("course") || m.contains("cours") || m.contains("training"))) return p("TEAM_NEEDS", lang, a(), "get_team_needs=");
         if (Lang.has(m, "AVAILABLE")) { int mo = monthOf(m); return p("AVAILABILITY", lang, a("month", mo == 0 ? null : mo), "get_team_availability="); }
         if (Lang.has(m, "WHY")) return p("WHY_STATUS", lang, a(), "get_team_compliance=", "get_team_non_compliant_employees=");
         if (!topic.isEmpty() && Lang.has(m, "DETAILS")) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
         // overview with the trend since last month
         if (m.matches(".*\\b(how is|how are|comment va|comment vont|como esta|como estao|como vai|team doing|equipe va|equipa)\\b.*") && !Lang.has(m, "OVERDUE") && !Lang.has(m, "DEADLINE"))
             return p("TEAM_STATUS", lang, a(), "get_team_compliance=", "get_team_trend=");
+        if (Lang.has(m, "OVERDUE") || Lang.has(m, "MISSING")) return p("TEAM_OVERDUE", lang, a(), "get_team_non_compliant_employees=");
+        if (Lang.has(m, "DEADLINE")) return p("TEAM_DEADLINES", lang, a(), "get_team_upcoming_deadlines=");
+        if (Lang.has(m, "TEAM") || Lang.has(m, "COMPLIANCE")) return p("TEAM_STATUS", lang, a(), "get_team_compliance=", "get_team_trend=");
         return null;
     }
 
@@ -237,7 +265,7 @@ public final class Understand {
         if (Lang.has(m, "REMIND") && !m.matches(".*\\b(me|moi|mim)\\b.*") && (bu != null || Lang.has(m, "OVERDUE") || Lang.has(m, "ALL")))
             return p("REMIND_BU", lang, a("bu", bu), "get_overdue_obligations=");
         if (Lang.has(m, "SEND_ME") && Lang.has(m, "REPORT")) return p("SEND_REPORT", lang, a("monthly", Lang.has(m, "MONTHLY")), "get_company_compliance=", "get_compliance_ranking=");
-        if (Lang.has(m, "EXPORT")) return p("EXPORT", lang, a("what", Lang.has(m, "OVERDUE") ? "overdue" : "compliance"), "get_compliance_ranking=");
+        if (Lang.has(m, "EXPORT")) return p("EXPORT", lang, a("what", Lang.has(m, "OVERDUE") ? "overdue" : "compliance"));
         boolean rank = m.matches(".*\\b(lowest|worst|highest|best|top|bottom|rank|ranking|ranked|sort|plus bas|plus faibles?|pire|meilleur|menor|menores|pior|melhor)\\b.*");
         if ((Lang.has(m, "BU") || bu == null && rank) && (rank || Lang.has(m, "COMPLIANCE")) && Lang.has(m, "BU"))
             return p("BU_RANK", lang, a("order", m.matches(".*\\b(highest|best|top|meilleur|melhor|maior|maiores)\\b.*") ? "desc" : "asc"), "get_compliance_ranking=" + (m.matches(".*\\b(highest|best|top|meilleur|melhor|maior|maiores)\\b.*") ? "desc" : "asc"));
@@ -245,6 +273,8 @@ public final class Understand {
             return p("COMPLIANCE_BREAKDOWN", lang, a("bu", bu, "dimension", m.contains("course") || m.contains("cours") || m.contains("curso") ? "course" : m.contains("obligation") ? "obligation" : "bu"), "get_compliance_breakdown=" + (bu == null ? "" : bu));
         if (bu != null && mem.intent() != null && m.matches("^(and|et|e)\\b.*")) return p(mem.intent(), lang, a("bu", bu), mem.intent().equals("REMIND_BU") ? "get_overdue_obligations=" : "get_compliance_breakdown=" + bu);
         if (!topic.isEmpty() && Lang.has(m, "DETAILS")) return p("COURSE_INFO", lang, a("topic", topic), "get_course_details=" + topic);
+        if (Lang.has(m, "OVERDUE")) return p("OVERDUE", lang, a("bu", bu), "get_overdue_obligations=");
+        if (Lang.has(m, "COMPLIANCE")) return p("COMPANY_STATUS", lang, a("bu", bu), bu == null ? "get_company_compliance=" : "get_compliance_breakdown=" + bu);
         return null;
     }
 
@@ -253,18 +283,20 @@ public final class Understand {
         Parsed sw = switchRole("FINANCE", m, lang); if (sw != null) return sw;
         List<String> ids = Lang.requestIds(q); String bu = buIn(m, buNames, q);
         boolean back = Lang.refersBack(m) || Lang.ordinal(m) != 0;
+        if (Lang.has(m, "HISTORY") || m.contains("approvals from") || m.contains("approved spend")) return p("HISTORY", lang, a("monthOffset", m.matches(".*\\b(last month|previous month|mois dernier|mes passado)\\b.*") ? -1 : 0), "get_spend_history=" + (m.matches(".*\\b(last month|previous month|mois dernier|mes passado)\\b.*") ? "-1" : "0"));
         if (Lang.has(m, "REJECT") && (!ids.isEmpty() || back)) return p("REJECT", lang, a("requestIds", !ids.isEmpty() ? ids : pick(mem.requestIds(), Lang.ordinal(m)), "reason", reasonOf(q)), "get_pending_approvals=");
         if (Lang.has(m, "APPROVE") && (!ids.isEmpty() || back)) return p("APPROVE", lang, a("requestIds", !ids.isEmpty() ? ids : pick(mem.requestIds(), Lang.ordinal(m))), "get_pending_approvals=");
         if (Lang.has(m, "ANOMALY")) return p("ANOMALIES", lang, a(), "get_cost_anomalies=");
-        if (Lang.has(m, "EXPORT")) return p("EXPORT", lang, a("what", "spend"), "get_budget_status=");
+        if (Lang.has(m, "EXPORT")) return p("EXPORT", lang, a("what", "spend"));
         if (Lang.has(m, "OVERBUDGET")) return p("OVER_BUDGET", lang, a(), "get_budget_status=over");
         if (Lang.has(m, "LARGEST") && (Lang.has(m, "WAITING") || m.contains("request") || m.contains("demande") || m.contains("pedido"))) return p("LARGEST_PENDING", lang, a(), "get_largest_pending=");
         if (Lang.has(m, "SPEND") && Lang.has(m, "PROVIDER")) return p("SPEND_PROVIDER", lang, a(), "get_spend_breakdown=provider");
+        if (Lang.has(m, "SPEND") && Lang.has(m, "BU") && bu == null) return p("SPEND_BU", lang, a(), "get_spend_breakdown=bu");
         if (Lang.has(m, "LASTYEAR") || (Lang.has(m, "COMPARE") && m.contains("year"))) return p("COMPARE_YEARS", lang, a(), "get_spend_breakdown=year");
-        if (Lang.has(m, "HISTORY") || m.contains("approvals from") || m.contains("approved spend")) return p("HISTORY", lang, a("monthOffset", m.matches(".*\\b(last month|previous month|mois dernier|mes passado)\\b.*") ? -1 : 0), "get_spend_history=" + (m.matches(".*\\b(last month|previous month|mois dernier|mes passado)\\b.*") ? "-1" : "0"));
         if (Lang.has(m, "FORECAST") || m.matches(".*\\bq[1-4]\\b.*")) return p("FORECAST", lang, a("bu", bu), "get_budget_status=" + (bu == null ? "" : bu));
         if (Lang.has(m, "BUDGET") || Lang.has(m, "SPEND") || m.matches(".*\\b(left|remaining|reste|restant|sobra|resta|restante)\\b.*")) return p("BUDGET", lang, a("bu", bu), "get_budget_status=" + (bu == null ? "" : bu));
         if (Lang.has(m, "WAITFORME") || Lang.has(m, "WAITING") || m.contains("approval") || m.contains("approbation") || m.contains("aprovac")) return p("APPROVALS", lang, a(), "get_pending_approvals=");
+        if (bu != null) return p("BUDGET", lang, a("bu", bu), "get_budget_status=" + bu);
         return null;
     }
 

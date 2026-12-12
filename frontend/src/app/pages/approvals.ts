@@ -129,11 +129,16 @@ interface Comment { id: string; author: string | null; role: string; body: strin
 /** One request: summary, decisions with reasons, SLA, and the comment thread. Used by every role. */
 @Component({
   selector: 'app-request-detail',
-  imports: [Tx, PageFrame, Panel, Badge, DatePipe, DecimalPipe, RouterLink, Button, Textarea],
+  imports: [Tx, PageFrame, Panel, Badge, DatePipe, DecimalPipe, RouterLink, Button, Textarea, Modal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page [title]="'Request ' + id()" subtitle="Cost, justification, decisions and discussion." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
-      <div actions><a ui-button [routerLink]="back()">{{ 'Back' | tx }}</a></div>
+      <div actions><a ui-button [routerLink]="back()">{{ 'Back' | tx }}</a>
+        <a ui-button variant="soft" [routerLink]="assistantLink()" [queryParams]="{ q: assistantQuestion() }">{{ 'Ask the assistant' | tx }}</a>
+        @if (q.data()?.['state'] === 'PENDING' && auth.role() === 'EMPLOYEE') { <button ui-button variant="danger" type="button" (click)="withdrawing.set(true)">{{ 'Withdraw request' | tx }}</button> }</div>
+      <ui-modal [(open)]="withdrawing" heading="Withdraw request" description="A withdrawn request cannot be reopened; you can submit a new one.">
+        <div class="row"><button ui-button variant="ghost" type="button" (click)="withdrawing.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="danger" type="button" (click)="withdraw()">{{ 'Withdraw request' | tx }}</button></div>
+      </ui-modal>
       @if (q.data(); as r) {
         <ui-panel heading="Summary">
           <dl class="dl">
@@ -176,8 +181,12 @@ interface Comment { id: string; author: string | null; role: string; body: strin
 })
 export class RequestDetail {
   readonly id = input.required<string>();
-  private readonly api = inject(Api); private readonly act = inject(Act); private readonly auth = inject(Auth);
+  private readonly api = inject(Api); private readonly act = inject(Act); protected readonly auth = inject(Auth);
   protected readonly q = new Query<Row>(() => this.api.get<Row>(`/training-requests/${this.id()}`));
+  protected readonly withdrawing = signal(false);
+  protected assistantLink(): string[] { return ['/', ROLE_PREFIX[this.auth.role() ?? 'EMPLOYEE'], 'assistant']; }
+  protected assistantQuestion(): string { return `Show request ${this.id()}`; }
+  protected withdraw(): void { this.withdrawing.set(false); this.act.run(this.api.post(`/training-requests/${this.id()}/withdraw`), 'Request withdrawn', () => this.q.reload()); }
   protected readonly comments = new Query<Comment[]>(() => this.api.get<Comment[]>(`/training-requests/${this.id()}/comments`));
   protected readonly draft = signal(''); protected readonly sending = signal(false); protected readonly draftError = signal('');
   protected readonly tone = tone; protected readonly label = label;

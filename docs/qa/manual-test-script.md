@@ -42,7 +42,7 @@ Demo password: `Demo!2026`. Employee `adriana.esteves.00279@example.invalid`, Ma
 
 ## Phase 4: assistant
 
-1. **Layout.** Open Assistant as Employee, Manager and Training: empty state with starters grouped by topic and "What I can and can't do". Finance has no Assistant.
+1. **Layout.** Open Assistant as Employee, Manager and Training: empty state with starters grouped by topic and "What I can and can't do". Finance has its own Assistant (see the Phase 1 assistant section below).
 2. **Ask and watch.** Click a starter. A status line with honest phase labels, tool step cards (name, duration, records), streamed text with a caret, then a table or tiles, Sources, "Answered from data as of 2026-12-10". Expand "Show work". The URL becomes `/employee/assistant/{id}`; reload restores the conversation.
 3. **Stop and retry.** Ask something and press Stop: the partial answer is kept as stopped. Regenerate, then edit-and-resend (or press Up in the empty composer).
 4. **History.** Rename, pin, search by a word from an answer, delete and click Undo within 45 s. Clear all history (confirm): panel empties; Audit still shows the events.
@@ -53,3 +53,19 @@ Demo password: `Demo!2026`. Employee `adriana.esteves.00279@example.invalid`, Ma
 9. **Accessibility.** With "reduce motion" on, the status reads "Working...". Tab order: composer, messages, history. At 420 px History opens as a drawer; Esc closes it.
 10. **Retention.** As Training set retention to 3: inline error (minimum 7); set 30: saved and audited.
 
+## Assistant for every role
+
+Start on a fresh database. Password `Demo!2026`, reference date 2026-12-10.
+
+1. **Opening briefing.** Open Assistant as each of the four roles: a "Today" section lists what needs attention, and clicking an item asks the matching question.
+2. **Employee requests.** "Can I enrol in Python?" offers a course picker. Confirm one with a justification: the answer gives the request number, a link and the next approver. Ask again: no second card appears. "cancel R101" (your number) offers a withdrawal; confirm it, then check My requests.
+3. **Withdraw on screen.** Employee > Requests: a pending request has Withdraw, which asks for confirmation.
+4. **Stale card.** Get a withdraw card, withdraw the request from Requests, then press Confirm on the card: it says the request changed and links to it.
+5. **Employee extras.** "remind me 10 days before my next deadline", "my certifications" (renewal offer), "I want to move into project management" (plan with Request all), "compare Python and Java".
+6. **Scope.** As Employee ask "show Adriana Ramos' training": it says it can only show your own data, then shows it. Audit, outcome Denied, has the refusal.
+7. **Role switch.** As a manager ask "show my training": a Switch card appears; confirm it and a new conversation starts in the other role.
+8. **Manager.** "what's waiting for my approval?", then "approve that one" (it asks which), "approve R102", "reject R103" (it asks for a reason; type it). "approve all free requests", "assign Python to my team", "remind my team", "who is available in January?". Nothing changes before Confirm.
+9. **Training.** "Which business units have the lowest compliance?", "compliance by course" then "and for LCL?", "what changes if the reference date moves to 2027-01-15?", "remind everyone in LCL who is overdue", "add course" with all fields, "who approved R055?".
+10. **Finance.** "what's the budget status?" says no budget is defined for 2026 until one is entered. "spend by provider", "spend by business unit", "any cost anomalies?", "approve the first".
+11. **Languages.** Ask in French and Portuguese, and with typos ("shwo my requets").
+12. **Mentions.** As Manager type "show @Adriana Est" and press Enter: the person is picked, nothing is sent. Press Enter again to send. The box is empty afterwards.

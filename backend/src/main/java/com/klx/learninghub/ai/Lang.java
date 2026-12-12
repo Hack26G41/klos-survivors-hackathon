@@ -33,6 +33,7 @@ public final class Lang {
         v("CANCEL", "cancel*", "withdraw*", "retract*", "annul*", "retire*", "retirer", "cancelar", "desist*", "remove my request", "take back", "drop my request");
         v("APPROVE", "approv*", "accept*", "valid*", "aprov*", "autoris*", "okay", "sign off", "ok it");
         v("REJECT", "reject*", "declin*", "refus*", "rejet*", "rejeit*", "recus*", "deny", "denied", "turn down");
+        v("MYREQ", "requests", "request", "demandes", "demande", "pedidos", "pedido", "inscriptions");
         v("WAITING", "waiting", "pending", "await*", "attente", "attend*", "espera*", "aguard*", "pendente*", "in progress", "en cours", "em curso", "em andamento");
         v("STATUS", "status", "statut", "estado", "state", "where is", "progress", "avancement", "andamento", "situation", "situacao");
         v("MISSING", "missing", "mandatory", "required", "obligatoire*", "manquant*", "manque*", "em falta", "falta*", "obrigatori*", "todo", "to do", "a faire", "por fazer", "incomplete", "outstanding", "remaining");
@@ -118,7 +119,7 @@ public final class Lang {
     public static boolean any(String m, String... concepts) { for (String c : concepts) if (has(m, c)) return true; return false; }
 
     // ---- language
-    private static final Set<String> FR = Set.of("je", "mon", "ma", "mes", "est", "les", "des", "une", "un", "quels", "quelle", "quel", "qui", "pour", "avec", "dans", "sur", "pas", "veux", "voudrais", "suis", "mon", "equipe", "formation", "formations", "obligatoires", "ai", "ou", "et", "le", "la", "du", "au", "aux", "moi", "montre", "combien", "quand", "comment", "pourquoi", "peux", "puis", "svp", "merci", "bonjour", "annuler", "demande", "approuver", "refuser");
+    private static final Set<String> FR = Set.of("je", "mon", "ma", "mes", "est", "les", "des", "une", "un", "quels", "quelle", "quel", "qui", "pour", "avec", "dans", "sur", "pas", "veux", "voudrais", "suis", "equipe", "formation", "formations", "obligatoires", "ai", "ou", "et", "le", "la", "du", "au", "aux", "moi", "montre", "combien", "quand", "comment", "pourquoi", "peux", "puis", "svp", "merci", "bonjour", "annuler", "demande", "approuver", "refuser");
     private static final Set<String> PT = Set.of("eu", "meu", "minha", "meus", "minhas", "os", "as", "uma", "um", "quais", "qual", "quem", "para", "com", "em", "nao", "quero", "queria", "estou", "equipa", "formacao", "formacoes", "obrigatorias", "obrigatorios", "tenho", "ou", "e", "o", "a", "do", "da", "dos", "das", "mim", "mostra", "quanto", "quando", "como", "porque", "posso", "pode", "obrigado", "obrigada", "ola", "cancelar", "pedido", "aprovar", "rejeitar", "preciso", "equipe", "curso", "cursos", "estao", "esta", "tem");
     private static final Set<String> EN = Set.of("i", "my", "the", "is", "are", "what", "which", "who", "for", "with", "me", "to", "of", "and", "do", "does", "can", "please", "want", "would", "like", "show", "how", "when", "why", "have", "has", "need", "am", "request", "team", "course", "training");
 

@@ -121,7 +121,7 @@ export class Recommendations {
 
 @Component({
   selector: 'app-requests',
-  imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog, RouterLink],
+  imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog, RouterLink, Modal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -129,10 +129,19 @@ export class Recommendations {
       <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" [actionsTpl]="det" emptyText="You have not made any requests." emptyActionLabel="Start from the catalogue" [emptyActionLink]="'/employee/catalogue'" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
     </app-page>
     <app-request-dialog [(open)]="open" (done)="q.reload()" />
-    <ng-template #det let-r><a ui-button size="sm" variant="ghost" [routerLink]="['/employee/requests', r['id']]">{{ 'Details' | tx }}</a></ng-template>
+    <ng-template #det let-r><a ui-button size="sm" variant="ghost" [routerLink]="['/employee/requests', r['id']]">{{ 'Details' | tx }}</a>
+      @if (r['state'] === 'PENDING') { <button ui-button size="sm" variant="ghost" type="button" (click)="ask(r['id'])">{{ 'Withdraw' | tx }}</button> }</ng-template>
+    <ui-modal [(open)]="confirming" heading="Withdraw request" description="A withdrawn request cannot be reopened; you can submit a new one.">
+      <p>{{ target() }}</p>
+      <div class="row"><button ui-button variant="ghost" type="button" (click)="confirming.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="danger" type="button" (click)="withdraw()">{{ 'Withdraw request' | tx }}</button></div>
+    </ui-modal>
   `,
 })
 export class Requests {
+  private readonly acts = inject(Act);
+  protected readonly confirming = signal(false); protected readonly target = signal('');
+  protected ask(id: unknown): void { this.target.set(String(id)); this.confirming.set(true); }
+  protected withdraw(): void { this.confirming.set(false); this.acts.run(this.api.post(`/training-requests/${this.target()}/withdraw`), 'Request withdrawn', () => this.q.reload()); }
   protected readonly open = signal(false);
   private readonly api = inject(Api);
   protected readonly page = signal(0); protected readonly size = signal(25);

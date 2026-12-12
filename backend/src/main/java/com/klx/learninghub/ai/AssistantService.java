@@ -31,7 +31,7 @@ public class AssistantService {
     static final String NEW_TITLE = "New conversation";
 
     private final JdbcTemplate jdbc; private final ToolGateway tools; private final ChatService chat; private final AuditService audit; private final ScopeService scope;
-    private final DataService data; private final SettingsService settings; private final WorkflowController workflow; private final ReminderController reminders;
+    private final DataService data; private final SettingsService settings; private final WorkflowController workflow; private final ReminderController reminders; private final Actions flows;
     private final ExecutorService pool = new ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(16));
     private static final int MAX_STREAMS_PER_USER = 2;
     private static final java.util.regex.Pattern WRITE_CLAIM = java.util.regex.Pattern.compile("\\b(i (have |'ve )?(sent|submitted|requested|approved|reminded|created|enrolled)|has been (sent|submitted|approved|created)|have been (sent|submitted|reminded))\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
@@ -39,8 +39,8 @@ public class AssistantService {
     @jakarta.annotation.PreDestroy void shutdown() { pool.shutdownNow(); }
     private final Set<String> stopped = ConcurrentHashMap.newKeySet();
 
-    public AssistantService(JdbcTemplate jdbc, ToolGateway tools, ChatService chat, AuditService audit, ScopeService scope, DataService data, SettingsService settings, WorkflowController workflow, ReminderController reminders) {
-        this.jdbc = jdbc; this.tools = tools; this.chat = chat; this.audit = audit; this.scope = scope; this.data = data; this.settings = settings; this.workflow = workflow; this.reminders = reminders;
+    public AssistantService(JdbcTemplate jdbc, ToolGateway tools, ChatService chat, AuditService audit, ScopeService scope, DataService data, SettingsService settings, WorkflowController workflow, ReminderController reminders, Actions flows) {
+        this.jdbc = jdbc; this.tools = tools; this.chat = chat; this.audit = audit; this.scope = scope; this.data = data; this.settings = settings; this.workflow = workflow; this.reminders = reminders; this.flows = flows;
     }
 
     public record StreamBody(String message, String mentionEmployeeId, Boolean regenerate, Boolean editLast, String clientRequestId) {}
@@ -54,6 +54,24 @@ public class AssistantService {
         m.put("asOf", String.valueOf(data.get().config.referenceDate())); m.put("maxInput", MAX_INPUT); m.put("retentionDays", retentionDays());
         m.put("maxMessages", MAX_MESSAGES); m.put("undoSeconds", UNDO_SECONDS);
         return m;
+    }
+
+    /** What deserves attention today for this role, read with the same tools and permissions as the screens. */
+    public Map<String, Object> briefing(Caller c) {
+        List<String> names = switch (c.role()) {
+            case "MANAGER" -> List.of("get_team_compliance", "get_pending_approvals");
+            case "TRAINING" -> List.of("get_company_compliance", "get_pending_approvals");
+            case "FINANCE" -> List.of("get_pending_approvals", "get_budget_status");
+            default -> List.of("get_my_pending_training", "get_my_next_deadline", "get_my_requests");
+        };
+        List<String> lines = new ArrayList<>();
+        for (String name : names) {
+            try { lines.add(tools.call(c, name, new LinkedHashMap<>(Map.of("limit", 5, "lang", "en"))).summary()); }
+            catch (ApiException e) { log.debug("briefing skipped {}: {}", name, e.code); }
+        }
+        AssistantBlocks.Built b = AssistantBlocks.Built.empty(); padFollowUps(c.role(), b);
+        Map<String, Object> out = new LinkedHashMap<>(); out.put("role", c.role()); out.put("lines", lines); out.put("followUps", b.followUps()); out.put("asOf", String.valueOf(data.get().config.referenceDate()));
+        return out;
     }
 
     public int retentionDays() { int d = settings.getInt(RETENTION_KEY, 90); return d < 1 ? 90 : Math.min(d, 3650); }
@@ -114,6 +132,7 @@ public class AssistantService {
     public Map<String, Object> get(Caller c, String idStr) {
         UUID id = parse(idStr); var r = own(c, id, false);
         jdbc.update("update chat_message set status = 'FAILED', content = 'The assistant could not complete this request.' where conversation_id = ? and status = 'PENDING' and created_at < now() - interval '5 minutes'", id);
+        resolveStale(c, id);
         List<Map<String, Object>> msgs = new ArrayList<>();
         var actions = jdbc.queryForList("select id, message_id, kind, title, status, result::text as result from assistant_action where conversation_id = ? order by created_at", id);
         for (var m : jdbc.queryForList("select id, seq, role, content, status, citations::text as meta, blocks::text as blocks, feedback_rating, feedback_reason, created_at from chat_message where conversation_id = ? order by seq", id)) {
@@ -292,18 +311,29 @@ public class AssistantService {
             emit(em, "meta", Map.of("conversationId", conv, "userMessageId", userMsg, "assistantMessageId", exec, "executionId", exec));
             emit(em, "phase", Map.of("id", "UNDERSTAND", "label", "Understanding your question…"));
             String classify = mention == null ? question : question.replaceAll("@\\S+", " ").strip();
+            Understand.Memory mem = memory(conv, exec);
+            Named named = mention != null ? Named.NONE : personNamed(c, classify);
+            if (named.inScope() != null && !c.is("EMPLOYEE") && !classify.toLowerCase(Locale.ROOT).matches(".*(assign|delegat|d[eé]l[eé]gu|atribu|affect|remind|relanc|lembr).*")) {
+                mention = named.inScope(); question = classify;
+            }
+            Understand.Parsed parsed = mention != null ? null : Understand.parse(c.role(), classify, mem, data.get().config.referenceDate(), buNames());
+            String lang = parsed != null ? parsed.lang() : Lang.detect(question);
             Intent.Result intent = mention != null && classify.isBlank() ? new Intent.Result(Intent.Kind.PLAN, List.of()) : Intent.classify(c.role(), classify);
-            if (intent.kind() != Intent.Kind.PLAN) {
-                audit.record(c, "AI_REFUSED", "chat", id, intent.kind().name(), null, null, null);
-                String text = Intent.refusal(c.role(), intent.kind());
-                meta.put("refused", intent.kind().name()); meta.put("mode", "DETERMINISTIC"); meta.put("steps", List.of()); meta.put("evidence", List.of()); meta.put("period", "not applicable");
-                meta.put("suggestions", AssistantBlocks.refusalSuggestions(c.role())); meta.put("asOf", String.valueOf(data.get().config.referenceDate()));
-                for (String t : chunks(text)) { emit(em, "token", Map.of("text", t)); pause(); }
-                finish(c, em, exec, text, meta, Map.of("blocks", List.of(), "followUps", List.of(), "sources", List.of()), List.of(), "COMPLETE");
+            // another person's data is refused even when the rest of the sentence was understood
+            boolean outsideUnit = (c.is("MANAGER") || c.is("EMPLOYEE")) && Understand.buIn(Lang.norm(classify), buNames(), classify) != null;   // business units are wider than these roles
+            boolean outOfScope = named.outside() || outsideUnit || intent.kind() == Intent.Kind.OUT_OF_SCOPE && (parsed == null || !"SWITCH_ROLE".equals(parsed.intent()));
+            boolean offTopic = !outOfScope && parsed == null && intent.kind() == Intent.Kind.OFF_TOPIC;
+            if (offTopic || parsed != null && "GREETING".equals(parsed.intent())) {
+                if (offTopic) { audit.record(c, "AI_REFUSED", "chat", id, intent.kind().name(), null, null, null); meta.put("refused", intent.kind().name()); }
+                String text = offTopic ? Msg.t(lang, "offtopic." + c.role(), Intent.refusal(c.role(), intent.kind())) + " " + Msg.t(lang, "offtopic.try", "Here is what I can help with.")
+                        : Msg.t(lang, "greeting", "Hello. Ask me about training and compliance; here are a few places to start.");
+                reply(c, em, exec, text, meta, partial);
                 return;
             }
-            emit(em, "phase", Map.of("id", "PERMISSIONS", "label", "Checking your permissions…", "detail", c.is("EMPLOYEE") ? "your own data" : scope.activeVisible(c).size() + " people in your scope"));
-            List<String[]> plan = mention != null ? Collections.singletonList(new String[]{"get_person_compliance", null}) : intent.plan();
+            if (outOfScope) { audit.record(c, "AI_REFUSED", "chat", id, "OUT_OF_SCOPE", null, null, null); meta.put("refused", "OUT_OF_SCOPE"); meta.put("suggestions", AssistantBlocks.refusalSuggestions(c.role())); parsed = null; }
+            emit(em, "phase", Map.of("id", "PERMISSIONS", "label", "Checking your permissions…", "detail", c.is("EMPLOYEE") ? "your own data" : c.is("FINANCE") ? "paid requests and budget" : scope.activeVisible(c).size() + " people in your scope"));
+            List<String[]> plan = mention != null ? Collections.singletonList(new String[]{"get_person_compliance", null}) : outOfScope ? scopedOverview(c.role()) : parsed != null ? parsed.plan() : c.is("FINANCE") ? financeDefault() : intent.plan();
+            if (parsed != null && ("ASSIGN".equals(parsed.intent()) || "CREATE_COURSE".equals(parsed.intent()) || "EXPORT".equals(parsed.intent()))) plan = List.of();   // the action layer searches; a catalogue dump would be noise
             AssistantBlocks.Built built = AssistantBlocks.Built.empty();
             List<Map<String, Object>> steps = new ArrayList<>(); LinkedHashSet<String> evidence = new LinkedHashSet<>(); List<String> sentences = new ArrayList<>(); Map<String, Object> facts = new LinkedHashMap<>();
             Map<String, ToolResult> results = new LinkedHashMap<>(); String ref = null; int idx = 0;
@@ -313,13 +343,14 @@ public class AssistantService {
                 emit(em, "phase", Map.of("id", "LOOKUP", "label", label + "…"));
                 emit(em, "tool_start", Map.of("tool", p[0], "label", label, "index", idx));
                 Map<String, Object> args = new LinkedHashMap<>(); if (p[1] != null) args.put("query", p[1]); args.put("limit", "search_training_catalogue".equals(p[0]) ? MAX_COURSE_CHOICES : 5); if (mention != null) args.put("employeeId", mention.toString());
+                args.put("lang", lang); if (parsed != null) toolArgs(parsed, args);
                 long t0 = System.currentTimeMillis();
                 Map<String, Object> step = new LinkedHashMap<>(); step.put("tool", p[0]); step.put("label", label);
                 try {
                     ToolResult t = tools.call(c, p[0], args);
                     int records = t.evidenceIds().size();
                     step.put("status", "DONE"); step.put("availability", t.availability()); step.put("records", records); step.put("durationMs", System.currentTimeMillis() - t0);
-                    evidence.addAll(t.evidenceIds()); sentences.add(t.summary()); facts.put(p[0], t.data()); results.put(p[0], t); ref = String.valueOf(t.referenceDate());
+                    evidence.addAll(t.evidenceIds()); sentences.add(t.summary()); facts.put(p[0], withoutPresentation(t.data())); results.put(results.containsKey(p[0]) ? p[0] + "#" + idx : p[0], t); ref = String.valueOf(t.referenceDate());
                     AssistantBlocks.add(c.role(), p[0], t, built);
                 } catch (ApiException e) { step.put("status", "FAILED"); step.put("availability", "UNAVAILABLE"); step.put("error", e.code); step.put("records", 0); step.put("durationMs", System.currentTimeMillis() - t0); }
                 steps.add(step); emit(em, "tool_end", step); idx++;
@@ -327,19 +358,31 @@ public class AssistantService {
             if (stopped.contains(id)) { cancelled(exec, partial); emit(em, "error", Map.of("code", "STOPPED", "message", "Stopped", "retryable", true)); em.complete(); return; }
             emit(em, "phase", Map.of("id", "READING", "label", "Reading " + evidence.size() + (evidence.size() == 1 ? " record…" : " records…"), "records", evidence.size()));
             emit(em, "phase", Map.of("id", "WRITING", "label", "Writing the answer…"));
-            String answer = sentences.isEmpty() ? "I could not find authorized data to answer that question." : String.join(" ", sentences);
+            String answer = sentences.isEmpty() ? Msg.t(lang, "nodata", "I could not find data you are authorized to see for that. Try one of the suggestions below.") : String.join(" ", sentences);
             String mode = "DETERMINISTIC";
             boolean topical = plan.stream().anyMatch(p -> "search_training_catalogue".equals(p[0]) && p[1] != null && !p[1].isBlank());
-            List<Map<String, Object>> actions = propose(c, results, topical);
+            Actions.Outcome outcome = flows.plan(c, parsed, results, question, mention);
+            // the Training "remind everyone" card must not appear next to a card for one business unit
+            if (parsed != null && "REMIND_BU".equals(parsed.intent()) && parsed.arg("bu") != null) results.remove("get_overdue_obligations");
+            List<Map<String, Object>> actions = new ArrayList<>(outcome.actions);
+            if (outcome.replace == null) {
+                for (var a : propose(c, results, topical)) if (actions.stream().noneMatch(x -> x.get("kind").equals(a.get("kind")))) actions.add(a);
+            }
             String hint = courseHint(actions);
             if (hint != null) {
                 answer = answer + " " + hint;
                 // The choice card lists the same courses, so the table would only repeat them.
                 if (actions.stream().anyMatch(a -> "CHOOSE_COURSE".equals(a.get("kind")))) built.blocks().removeIf(bl -> "Matching courses".equals(bl.get("title")));
             }
+            if (outcome.replace != null) { answer = outcome.replace; built.blocks().clear(); }
+            if (outcome.extra != null) answer = answer + " " + outcome.extra;
+            if (outOfScope) answer = Msg.t(lang, "scope." + c.role(), scopeNote(c.role())) + " " + answer;
+            built.followUps().addAll(outcome.followUps);
             // Model phrasing is skipped when an action is proposed or the text claims a write happened: the assistant must never say it did something it did not.
-            String phrased = actions.stream().anyMatch(a -> !"OPEN_VIEW".equals(a.get("kind"))) ? null : chat.phrase(question, Json.write(facts), answer);
+            String phrased = outOfScope || outcome.replace != null || actions.stream().anyMatch(a -> !"OPEN_VIEW".equals(a.get("kind"))) ? null : chat.phrase(question, Json.write(facts), answer);
             if (phrased != null && !WRITE_CLAIM.matcher(phrased).find()) { answer = phrased; mode = "MODEL"; }
+            meta.put("context", context(mem, parsed, results, outcome));
+            padFollowUps(c.role(), built);
             AssistantBlocks.finish(built, question);
             meta.put("steps", steps); meta.put("evidence", evidence); meta.put("evidenceCount", evidence.size()); meta.put("mode", mode); meta.put("aiModelAvailable", mode.equals("MODEL"));
             meta.put("period", "as of reference date"); meta.put("referenceDate", ref); meta.put("asOf", ref == null ? String.valueOf(data.get().config.referenceDate()) : ref);
@@ -351,7 +394,7 @@ public class AssistantService {
             finish(c, em, exec, answer, meta, pres, actions, "COMPLETE");
         } catch (IOException e) {          // the client went away (Stop or navigation): keep what was streamed
             cancelled(exec, partial);
-        } catch (Exception e) {
+        } catch (Exception | LinkageError | StackOverflowError e) {   // an Error would otherwise vanish inside the pool and leave the stream open
             log.warn("Assistant stream failed", e);
             jdbc.update("update chat_message set content = ?, status = 'FAILED' where id = ? and status = 'PENDING'", "The assistant could not complete this request.", exec);
             try { emit(em, "error", Map.of("code", "AI_UNAVAILABLE", "message", "The assistant could not complete this request.", "retryable", true)); em.complete(); } catch (Exception ignore) { /* closed */ }
@@ -374,7 +417,14 @@ public class AssistantService {
         if (n == 0) { em.complete(); return; }
         UUID conv = jdbc.queryForObject("select conversation_id from chat_message where id = ?", UUID.class, exec);
         List<Map<String, Object>> stored = new ArrayList<>();
+        resolveStale(c, conv);
         for (var a : actions) {
+            var same = jdbc.queryForList("select id from assistant_action where conversation_id = ? and kind = ? and title = ? and status = 'PROPOSED'", UUID.class, conv, a.get("kind"), a.get("title"));
+            if (!same.isEmpty()) {   // the same question again: move the open card to this answer instead of stacking a copy
+                jdbc.update("update assistant_action set message_id = ?, payload = ?::jsonb where id = ?", exec, Json.write(a.get("payload")), same.get(0));
+                stored.add(Map.of("id", same.get(0), "kind", a.get("kind"), "title", a.get("title"), "status", "PROPOSED"));
+                continue;
+            }
             UUID aid = UUID.randomUUID();
             jdbc.update("insert into assistant_action(id, conversation_id, message_id, owner_employee_id, owner_role, kind, title, payload) values (?,?,?,?,?,?,?,?::jsonb)", aid, conv, exec, c.employeeId(), c.role(), a.get("kind"), a.get("title"), Json.write(a.get("payload")));
             audit.record(c, "ASSISTANT_ACTION_PROPOSED", "assistant_action", aid.toString(), null, Map.of("kind", a.get("kind")));
@@ -383,6 +433,106 @@ public class AssistantService {
         Map<String, Object> msg = new LinkedHashMap<>(); msg.put("id", exec); msg.put("role", "assistant"); msg.put("content", answer); msg.put("status", status); msg.put("meta", meta); msg.putAll(pres); msg.put("actions", stored);
         emit(em, "done", Map.of("message", msg));
         em.complete();
+    }
+
+    // ------------------------------------------------------------------ context, scope and cards
+    private void reply(Caller c, SseEmitter em, UUID exec, String text, Map<String, Object> meta, StringBuilder partial) throws IOException {
+        meta.put("mode", "DETERMINISTIC"); meta.put("steps", List.of()); meta.put("evidence", List.of()); meta.put("period", "not applicable");
+        meta.put("suggestions", AssistantBlocks.refusalSuggestions(c.role())); meta.put("asOf", String.valueOf(data.get().config.referenceDate()));
+        for (String t : chunks(text)) { partial.append(t); emit(em, "token", Map.of("text", t)); pause(); }
+        AssistantBlocks.Built b = AssistantBlocks.Built.empty(); padFollowUps(c.role(), b);
+        finish(c, em, exec, text, meta, Map.of("blocks", List.of(), "followUps", b.followUps(), "sources", List.of()), List.of(), "COMPLETE");
+    }
+
+    private record Named(UUID inScope, boolean outside) { static final Named NONE = new Named(null, false); }
+
+    /** A colleague named in full. Someone the role may see becomes the subject; anyone else is out of scope. */
+    private Named personNamed(Caller c, String question) {
+        String q = " " + Lang.norm(question).replace("'s ", " ").replace("' ", " ") + " ";
+        Set<UUID> visible = c.is("EMPLOYEE") || c.is("FINANCE") ? Set.of() : scope.activeVisible(c);
+        boolean outside = false;
+        for (Emp e : data.get().employees.values()) {
+            if (e.name() == null || e.name().indexOf(' ') < 0 || e.id().equals(c.employeeId()) || !q.contains(" " + Lang.norm(e.name()) + " ")) continue;
+            if (visible.contains(e.id())) return new Named(e.id(), false);
+            outside = true;
+        }
+        return new Named(null, outside);
+    }
+
+    /** What the previous answer was about, so "that one", "the second" and "and for LCL?" work. */
+    @SuppressWarnings("unchecked")
+    private Understand.Memory memory(UUID conv, UUID current) {
+        var rows = jdbc.queryForList("select citations::text from chat_message where conversation_id = ? and role = 'assistant' and status = 'COMPLETE' and id <> ? order by seq desc limit 1", String.class, conv, current);
+        if (rows.isEmpty() || rows.get(0) == null) return Understand.Memory.EMPTY;
+        Object o = Json.read(rows.get(0), LinkedHashMap.class).get("context");
+        if (!(o instanceof Map<?, ?> m)) return Understand.Memory.EMPTY;
+        return new Understand.Memory(m.get("requestIds") instanceof List<?> r ? (List<String>) r : List.of(), m.get("courseTitles") instanceof List<?> t ? (List<String>) t : List.of(),
+                (String) m.get("intent"), (String) m.get("topic"), (String) m.get("bu"), (String) m.get("pending"));
+    }
+
+    private static Map<String, Object> context(Understand.Memory mem, Understand.Parsed parsed, Map<String, ToolResult> results, Actions.Outcome outcome) {
+        List<String> ids = new ArrayList<>(), titles = new ArrayList<>();
+        for (ToolResult t : results.values()) {
+            if (!(t.data() instanceof Map<?, ?> m) || !(m.get("items") instanceof List<?> l)) continue;
+            for (Object o : l) {
+                if (!(o instanceof Map<?, ?> row)) continue;
+                Object rid = row.get("id") instanceof Map<?, ?> link ? link.get("text") : row.get("id");
+                if (rid != null && String.valueOf(rid).matches("R\\d+") && ids.size() < 25) ids.add(String.valueOf(rid));
+                if (row.get("title") != null && titles.size() < 10) titles.add(String.valueOf(row.get("title")));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("requestIds", ids.isEmpty() ? mem.requestIds() : ids); out.put("courseTitles", titles.isEmpty() ? mem.courseTitles() : titles);
+        out.put("intent", parsed == null ? mem.intent() : parsed.intent()); out.put("topic", parsed == null ? mem.topic() : parsed.arg("topic"));
+        out.put("bu", parsed == null || parsed.arg("bu") == null ? mem.bu() : parsed.arg("bu")); out.put("pending", outcome.pending);
+        return out;
+    }
+
+    private Set<String> buNames() {
+        Set<String> out = new HashSet<>(); for (Emp e : data.get().employees.values()) if (e.bu() != null) out.add(e.bu());
+        return out;
+    }
+
+    private static void toolArgs(Understand.Parsed p, Map<String, Object> args) {
+        if (p.args().get("requestIds") instanceof List<?> ids && !ids.isEmpty() && !p.plan().isEmpty() && Set.of("get_my_requests", "get_request_audit", "get_request_details").contains(p.plan().get(0)[0])) args.put("requestId", String.join(",", ids.stream().map(String::valueOf).toList()));
+        for (String k : List.of("bu", "date", "month", "days")) if (p.args().get(k) != null) args.put(k, p.args().get(k).toString());
+    }
+
+    private static List<String[]> scopedOverview(String role) {
+        String tool = switch (role) { case "MANAGER" -> "get_team_compliance"; case "EMPLOYEE" -> "get_my_compliance"; default -> "get_company_compliance"; };
+        return Collections.singletonList(new String[]{tool, null});
+    }
+    private static List<String[]> financeDefault() { return List.of(new String[]{"get_pending_approvals", null}, new String[]{"get_budget_status", null}); }
+
+    private static String scopeNote(String role) {
+        return role.equals("MANAGER") ? "I can only show you and your direct reports, not people or units outside your team. Here is your team:"
+                : "I can only show your own training data, not other people's. Here is yours:";
+    }
+
+    /** At least two follow-up chips on every answer. */
+    private static void padFollowUps(String role, AssistantBlocks.Built b) {
+        for (String q : AssistantBlocks.refusalSuggestions(role)) {
+            if (b.followUps().stream().map(f -> f.get("label")).distinct().count() >= 3) break;
+            b.followUps().add(AssistantBlocks.ask(q));
+        }
+    }
+
+    private static Object withoutPresentation(Object data) {
+        if (!(data instanceof Map<?, ?> m) || !m.containsKey("_present")) return data;
+        Map<Object, Object> copy = new LinkedHashMap<>(m); copy.remove("_present"); return copy;
+    }
+
+    /** Marks cards that can no longer be confirmed as "Already done" or "No longer needed". */
+    @SuppressWarnings("unchecked")
+    private void resolveStale(Caller c, UUID conv) {
+        for (var a : jdbc.queryForList("select id, kind, payload::text as payload from assistant_action where conversation_id = ? and owner_employee_id = ? and owner_role = ? and status = 'PROPOSED'", conv, c.employeeId(), c.role())) {
+            Map<String, Object> note = flows.stale(c, (String) a.get("kind"), Json.read((String) a.get("payload"), LinkedHashMap.class));
+            if (note != null) resolve(c, String.valueOf(a.get("id")), (String) a.get("kind"), note);
+        }
+    }
+    private void resolve(Caller c, String id, String kind, Map<String, Object> note) {
+        if (jdbc.update("update assistant_action set status = 'RESOLVED', result = ?::jsonb, decided_at = now() where id = ? and status = 'PROPOSED'", Json.write(note), parse(id)) > 0)
+            audit.record(c, "ASSISTANT_ACTION_RESOLVED", "assistant_action", id, null, Map.of("kind", kind));
     }
 
     // ------------------------------------------------------------------ action proposals (nothing is written until the person confirms)
@@ -403,7 +553,7 @@ public class AssistantService {
             } else if (options.size() > 1) {
                 out.add(Map.of("kind", "CHOOSE_COURSE", "title", "Choose a course to request", "payload", Map.of("options", options), "hint", "Pick the one you want below and I will submit the request."));
             } else {
-                out.add(Map.of("kind", "OPEN_VIEW", "title", "Open my requests", "payload", Map.of("route", "/employee/requests"), "hint", "You already have a request for each of them."));
+                out.add(Map.of("kind", "OPEN_VIEW", "title", "Open my requests", "payload", Map.of("route", "/employee/requests"), "hint", "You already have a request for each of them (" + l.stream().map(o -> openRequestId(s, c, String.valueOf(((Map<String, Object>) o).get("id")))).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining(", ")) + ")."));
             }
         }
         ToolResult pend = results.get("get_my_pending_training");
@@ -412,7 +562,7 @@ public class AssistantService {
                 Map<String, Object> ob = (Map<String, Object>) o;
                 Course course = "TRAINING".equals(ob.get("kind")) && ob.get("refId") != null ? s.courses.get(String.valueOf(ob.get("refId"))) : null;
                 if (course == null || !course.orderable()) continue;
-                boolean already = s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && !"REJECTED".equals(r.state()));
+                boolean already = s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && Actions.counts(r.state()));
                 if (already) continue;
                 Map<String, Object> pl = new LinkedHashMap<>(); pl.put("courseId", course.courseId()); pl.put("title", course.title()); pl.put("costEur", course.cost() == null ? BigDecimal.ZERO : course.cost());
                 pl.put("durationHours", course.hours() == null ? BigDecimal.ZERO : course.hours().setScale(2, java.math.RoundingMode.HALF_UP)); pl.put("justification", "Mandatory training: " + course.title() + (ob.get("deadline") == null ? "" : " (due " + ob.get("deadline") + ")"));
@@ -437,7 +587,11 @@ public class AssistantService {
     static final int MAX_COURSE_CHOICES = 10;
 
     private static boolean hasOpenRequest(Snapshot s, Caller c, Course course) {
-        return s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && !"REJECTED".equals(r.state()));
+        return s.requests.values().stream().anyMatch(r -> r.employeeId().equals(c.employeeId()) && course.courseId().equals(r.courseId()) && Actions.counts(r.state()));
+    }
+
+    private static String openRequestId(Snapshot s, Caller c, String courseId) {
+        return s.requests.values().stream().filter(r -> r.employeeId().equals(c.employeeId()) && courseId.equals(r.courseId()) && Actions.counts(r.state())).map(Request::requestId).findFirst().orElse(null);
     }
 
     private static Map<String, Object> courseOption(Course course) {
@@ -475,14 +629,24 @@ public class AssistantService {
                 out.put("preview", Map.of("count", pv.get("count"), "willSkip", pv.get("willSkip"), "recipients", pv.get("recipients")));
                 out.put("notes", List.of("People already reminded inside the reminder interval are skipped.", "Nothing is sent until you confirm."));
             }
-            default -> out.put("notes", List.of("This only opens a screen; nothing is changed."));
+            case "OPEN_VIEW" -> out.put("notes", List.of("This only opens a screen; nothing is changed."));
+            default -> out.putAll(flows.preview((String) a.get("kind"), pl));
         }
         return out;
     }
 
     public Map<String, Object> confirm(Caller c, String id, ConfirmBody body) {
         var a = action(c, id, true);
-        if ("PROPOSED".equals(a.get("status"))) precheck(c, a, body);
+        if ("PROPOSED".equals(a.get("status"))) {
+            if (Actions.OWN_KINDS.contains((String) a.get("kind"))) {
+                @SuppressWarnings("unchecked") Map<String, Object> current = Json.read((String) a.get("payload"), LinkedHashMap.class);
+                Map<String, Object> note = flows.stale(c, (String) a.get("kind"), current);
+                if (note != null) {
+                    resolve(c, id, (String) a.get("kind"), note);
+                    throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "ACTION_STALE", String.valueOf(note.get("note")), Map.of("route", String.valueOf(note.get("route"))));
+                }
+            } else precheck(c, a, body);
+        }
         int claimed = jdbc.update("update assistant_action set status = 'CONFIRMED', decided_at = now() where id = ? and status = 'PROPOSED'", parse(id));
         if (claimed == 0) throw ApiException.conflict("ACTION_ALREADY_DECIDED", "This action was already " + String.valueOf(a.get("status")).toLowerCase(Locale.ROOT));
         @SuppressWarnings("unchecked") Map<String, Object> pl = Json.read((String) a.get("payload"), LinkedHashMap.class);
@@ -492,26 +656,29 @@ public class AssistantService {
                 case "REQUEST_COURSE" -> {
                     String just = body != null && body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : String.valueOf(pl.get("justification"));
                     var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(String.valueOf(pl.get("courseId")), null, new BigDecimal(String.valueOf(pl.get("costEur"))), new BigDecimal(String.valueOf(pl.get("durationHours"))), just, null));
-                    result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id"));
+                    result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id")); result.put("nextApprover", "MANAGER"); result.put("expectedDays", workflow.slaDays());
                 }
                 case "CHOOSE_COURSE" -> {
                     Course course = data.get().courses.get(body.courseId());   // precheck guarantees a listed, still-orderable course
                     String just = body.justification() != null && !body.justification().isBlank() ? body.justification().strip() : "I would like to take “" + course.title() + "”.";
                     Map<String, Object> o = courseOption(course);
                     var r = workflow.create(c, "assistant-" + id, new WorkflowController.TrainingRequestBody(course.courseId(), null, (BigDecimal) o.get("costEur"), (BigDecimal) o.get("durationHours"), just, null));
-                    result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id")); result.put("courseId", course.courseId()); result.put("title", course.title());
+                    result.put("requestId", r.get("id")); result.put("route", "/employee/requests/" + r.get("id")); result.put("nextApprover", "MANAGER"); result.put("expectedDays", workflow.slaDays()); result.put("courseId", course.courseId()); result.put("title", course.title());
                 }
                 case "REMIND_PEOPLE" -> {
                     @SuppressWarnings("unchecked") List<String> ids = (List<String>) pl.get("employeeIds");
                     var r = reminders.bulk(c, new ReminderController.BulkBody("SEND", ids));
                     result.put("sent", r.get("sent")); result.put("skipped", r.get("skipped")); result.put("count", r.get("count"));
                 }
-                default -> result.put("route", pl.get("route"));
+                case "OPEN_VIEW" -> result.put("route", pl.get("route"));
+                default -> result.putAll(flows.execute(c, id, (String) a.get("kind"), pl, body == null ? null : body.justification()));
             }
         } catch (RuntimeException ex) {
             String code = ex instanceof ApiException ae ? ae.code : "INTERNAL"; String msg = ex instanceof ApiException ? String.valueOf(ex.getMessage()) : "The action could not be completed";
             jdbc.update("update assistant_action set status = 'FAILED', result = ?::jsonb where id = ?", Json.write(Map.of("error", code, "message", msg)), parse(id));
             audit.record(c, "ASSISTANT_ACTION_FAILED", "assistant_action", id, null, Map.of("kind", a.get("kind"), "code", code));
+            if (ex instanceof ApiException ae && ae.status == org.springframework.http.HttpStatus.CONFLICT)
+                throw new ApiException(ae.status, ae.code, "Someone changed this in the meantime: " + ae.getMessage(), Map.of("route", "/" + c.role().toLowerCase(Locale.ROOT) + (c.is("EMPLOYEE") ? "/requests" : "/approvals")));
             throw ex;
         }
         jdbc.update("update assistant_action set result = ?::jsonb where id = ?", Json.write(result), parse(id));
@@ -530,11 +697,11 @@ public class AssistantService {
             if (!listed) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "Choose one of the listed courses", Map.of("courseId", "Choose one of the listed courses"));
             Course course = data.get().courses.get(chosen);
             if (course == null || !course.orderable()) throw ApiException.conflict("COURSE_NOT_AVAILABLE", "This course can no longer be requested");
-            Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state <> 'REJECTED'", Integer.class, c.employeeId(), chosen);
-            if (open != null && open > 0) throw ApiException.conflict("REQUEST_ALREADY_EXISTS", "You already have a request for this course");
+            Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state not in ('REJECTED','WITHDRAWN')", Integer.class, c.employeeId(), chosen);
+            if (open != null && open > 0) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "REQUEST_ALREADY_EXISTS", "You already have a request for this course", Map.of("route", "/employee/requests"));
         } else if ("REQUEST_COURSE".equals(a.get("kind"))) {
-            Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state <> 'REJECTED'", Integer.class, c.employeeId(), String.valueOf(pl.get("courseId")));
-            if (open != null && open > 0) throw ApiException.conflict("REQUEST_ALREADY_EXISTS", "You already have a request for this course");
+            Integer open = jdbc.queryForObject("select count(*) from training_request where employee_id = ? and course_id = ? and state not in ('REJECTED','WITHDRAWN')", Integer.class, c.employeeId(), String.valueOf(pl.get("courseId")));
+            if (open != null && open > 0) throw new ApiException(org.springframework.http.HttpStatus.CONFLICT, "REQUEST_ALREADY_EXISTS", "You already have a request for this course", Map.of("route", "/employee/requests"));
         } else if ("REMIND_PEOPLE".equals(a.get("kind")) && ((List<String>) pl.get("employeeIds")).isEmpty() && pl.get("expectedCount") != null) {
             Object now = reminders.bulk(c, new ReminderController.BulkBody("PREVIEW", List.of())).get("count");
             if (!String.valueOf(now).equals(String.valueOf(pl.get("expectedCount")))) throw ApiException.conflict("AUDIENCE_CHANGED", "The list of recipients changed since the preview (" + pl.get("expectedCount") + " then, " + now + " now). Ask again to get a fresh proposal.");

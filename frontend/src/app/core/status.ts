@@ -1,6 +1,7 @@
 import { BadgeTone } from '../ui';
 
 const TONES: Record<string, BadgeTone> = {
+  WITHDRAWN: 'neutral', RESOLVED: 'neutral',
   COMPLIANT: 'success', COMPLETED: 'success', APPROVED: 'success', VALIDATED: 'success', AVAILABLE: 'success', Active: 'success', ACTIVE: 'success', COMPLETE: 'success', VALID: 'success', SUSPENDED: 'warning',
   AT_RISK: 'warning', PENDING: 'warning', IN_PROGRESS: 'accent', UNRESOLVED: 'warning', PARTIAL: 'warning', MANDATORY: 'brand', PENDING_STAGE: 'warning',
   NON_COMPLIANT: 'danger', NOT_COMPLETED: 'danger', REJECTED: 'danger', EXPIRED: 'danger', FAILED: 'danger', ERROR: 'danger', UNAVAILABLE: 'danger', DENIED: 'danger',

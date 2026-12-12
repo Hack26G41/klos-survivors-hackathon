@@ -29,7 +29,7 @@ const NAV: Record<Role, [string, string, IconName][]> = {
     ['compliance', 'Compliance', 'shield'], ['certifications', 'Certifications', 'file'], ['paths', 'Learning paths', 'graph'],
     ['approvals', 'Approvals', 'checkCircle'], ['heatmap', 'Team heatmap', 'components'], ['trends', 'Compliance trend', 'graph'], ['budget', 'Budget', 'database'], ['reports', 'Reports', 'database'], ['configuration', 'Configuration', 'settings'],
     ['audit', 'Audit', 'history'], ['assistant', 'Assistant', 'bot']],
-  FINANCE: [['approvals', 'Approvals', 'checkCircle'], ['budget', 'Budget', 'database'], ['history', 'History', 'history']],
+  FINANCE: [['approvals', 'Approvals', 'checkCircle'], ['budget', 'Budget', 'database'], ['history', 'History', 'history'], ['assistant', 'Assistant', 'bot']],
 };
 
 @Component({

@@ -54,6 +54,7 @@ public final class Intent {
         if (kind == Kind.OFF_TOPIC) return switch (role) {
             case "MANAGER" -> "I can only answer questions about training and compliance data for you and your direct reports.";
             case "TRAINING" -> "I can only answer questions about training, compliance and administration data you are authorized to see.";
+            case "FINANCE" -> "I can only answer questions about approvals, budgets and training spend.";
             default -> REFUSE_OFF_TOPIC;
         };
         return switch (role) {
@@ -64,7 +65,7 @@ public final class Intent {
 
     public static Result classify(String role, String question) {
         String m = question == null ? "" : question.toLowerCase();
-        if (!role.equals("TRAINING")) {
+        if (role.equals("EMPLOYEE") || role.equals("MANAGER")) {
             Pattern outside = role.equals("MANAGER") ? OUTSIDE_MANAGER : OTHER_PEOPLE_EMPLOYEE;
             if (outside.matcher(m).find()) return new Result(Kind.OUT_OF_SCOPE, List.of());
         }

@@ -1,10 +1,11 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged, firstValueFrom, map, Subject, switchMap, of, catchError } from 'rxjs';
 import { Api, API, toProblem } from '../core/api';
 import { Auth, ROLE_PREFIX } from '../core/auth';
-import { ActionRef, Capabilities, Conv, FollowUp, Message, Step, StreamError, StreamEvent, applyMention, expandSlash, groupConversations, mentionAt, prefersReducedMotion, readStream, slashMatches, timeLabel } from '../core/assistant';
+import { ActionRef, Capabilities, Conv, FollowUp, Message, Step, StreamError, StreamEvent, applyMention, expandSlash, groupConversations, mdBlocks, mentionAt, prefersReducedMotion, readStream, slashMatches, timeLabel } from '../core/assistant';
 import { I18n } from '../core/i18n.service';
 import { humanizeCode } from '../core/validators';
 import { ActionCard, AnswerBlocks } from '../shared/answer-blocks';
@@ -16,7 +17,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
 /** Two-pane assistant: conversation history on the left, an agent-style chat on the right. Every effect shown here comes from a real backend event. */
 @Component({
   selector: 'app-assistant',
-  imports: [Tx, RouterLink, Button, Icon, Badge, Spinner, Modal, AnswerBlocks, ActionCard],
+  imports: [Tx, RouterLink, NgTemplateOutlet, Button, Icon, Badge, Spinner, Modal, AnswerBlocks, ActionCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wrap" [class.collapsed]="collapsed()" [class.drawer]="drawer()">
@@ -36,7 +37,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
           }
           @if (mentionOptions().length) {
             <ul class="menu" role="listbox" [attr.aria-label]="'People in scope' | tx">
-              @for (p of mentionOptions(); track p.id) { <li role="option" [attr.aria-selected]="false"><button type="button" (click)="pickMention(p)">@{{ p.name }}</button></li> }
+              @for (p of mentionOptions(); track p.id; let i = $index) { <li role="option" [attr.aria-selected]="i === mentionIndex()"><button type="button" [class.sel]="i === mentionIndex()" (click)="pickMention(p)">@{{ p.name }}</button></li> }
             </ul>
           }
           @if (editing()) { <p class="editing">{{ 'Editing your last question. Sending replaces it and its answer.' | tx }} <button type="button" class="link" (click)="cancelEdit()">{{ 'Cancel' | tx }}</button></p> }
@@ -63,6 +64,9 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
               <div class="orb big" aria-hidden="true"></div>
               <h2>{{ 'How can I help?' | tx }}</h2>
               <p class="muted">{{ 'Ask about your own scope. Answers come from the same data and permissions as the screens, never from guesses.' | tx }}</p>
+              @if (briefing().length) {
+                <section class="brief" [attr.aria-label]="'Today' | tx"><h3>{{ 'Today' | tx }}</h3><ul>@for (l of briefing(); track l) { <li>{{ l }}</li> }</ul></section>
+              }
               @if (caps(); as c) {
                 <details class="limits"><summary>{{ 'What I can and can’t do' | tx }}</summary>
                   <div class="two"><div><h3>{{ 'I can' | tx }}</h3><ul>@for (x of c.canDo; track x) { <li>{{ x | tx }}</li> }</ul></div>
@@ -79,15 +83,21 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
               <div class="msg me"><div class="bubble">{{ m.content }}</div>
                 @if (isLastUser(m) && !busy()) { <button ui-button variant="ghost" size="sm" type="button" [iconOnly]="true" [attr.aria-label]="'Edit and resend' | tx" (click)="startEdit()"><ui-icon name="edit" [size]="14" /></button> }</div>
             } @else {
-              <article class="msg bot" [class.refused]="m.meta?.refused">
+              <article class="msg bot" [class.refused]="m.meta?.refused && !m.meta?.steps?.length">
                 <div class="bubble">
-                  @if (m.meta?.refused) { <p class="refuse"><ui-icon name="info" [size]="16" /> {{ m.content }}</p>
+                  @if (m.meta?.refused && !m.meta?.steps?.length) { <p class="refuse"><ui-icon name="info" [size]="16" /> {{ m.content }}</p>
                     <p class="muted">{{ 'You could ask instead:' | tx }}</p>
                     <div class="chiprow">@for (s of m.meta?.suggestions ?? []; track s) { <button ui-button variant="soft" size="sm" type="button" (click)="ask(s)">{{ s | tx }}</button> }</div>
                   } @else {
                     @if (m.status === 'CANCELLED') { <p class="muted">{{ 'Stopped.' | tx }}</p> }
                     @if (m.status === 'FAILED') { <p class="err">{{ m.content }} <button ui-button size="sm" variant="soft" type="button" (click)="retry()">{{ 'Try again' | tx }}</button></p> }
-                    @else if (m.content) { <p class="answer">{{ m.content }}</p> }
+                    @else if (m.content) {
+                      <div class="answer md">@for (b of md(m.content); track $index) {
+                        @if (b.t === 'p') { <p><ng-container *ngTemplateOutlet="spans; context: { $implicit: b.items[0] }" /></p> }
+                        @else if (b.t === 'ul') { <ul>@for (i of b.items; track $index) { <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: i }" /></li> }</ul> }
+                        @else { <ol>@for (i of b.items; track $index) { <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: i }" /></li> }</ol> }
+                      }</div>
+                    }
                     @if (m.blocks?.length) { <app-answer-blocks [blocks]="m.blocks!" /> }
                     @for (a of m.actions ?? []; track a.id) { <app-action-card [action]="a" (changed)="onAction(m, $event)" /> }
                     @if (m.sources?.length) {
@@ -103,7 +113,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
                     @if (m.meta?.asOf) { <p class="asof muted">{{ 'Answered from data as of {date}' | tx: { date: m.meta?.asOf } }}</p> }
                   }
                 </div>
-                @if (m.status === 'COMPLETE' && !m.meta?.refused) {
+                @if (m.status === 'COMPLETE' && !(m.meta?.refused && !m.meta?.steps?.length)) {
                   <div class="tools" role="group" [attr.aria-label]="'Answer actions' | tx">
                     <button ui-button variant="ghost" size="sm" type="button" [iconOnly]="true" [attr.aria-label]="'Copy answer' | tx" (click)="copy(m)"><ui-icon name="copy" [size]="14" /></button>
                     <button ui-button variant="ghost" size="sm" type="button" [iconOnly]="true" [attr.aria-pressed]="m.feedback?.rating === 'UP'" [attr.aria-label]="'Good answer' | tx" (click)="rate(m, 'UP')"><ui-icon name="check" [size]="14" /></button>
@@ -187,6 +197,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
           }</div>
       </aside>
     </div>
+    <ng-template #spans let-list>@for (s of list; track $index) {@switch (s.t) {@case ('b') {<strong>{{ s.v }}</strong>}@case ('code') {<code>{{ s.v }}</code>}@case ('a') {<a [href]="s.href" target="_blank" rel="noopener noreferrer">{{ s.v }}</a>}@default {{{ s.v }}}}}</ng-template>
     <ui-modal [(open)]="clearOpen" heading="Clear all history" description="This permanently deletes every conversation you have had with the assistant in this role.">
       <p>{{ 'The audit trail keeps a record that history was cleared, but not the content.' | tx }}</p>
       <div class="mrow"><button ui-button variant="ghost" type="button" (click)="clearOpen.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="danger" type="button" (click)="clearAll()">{{ 'Delete everything' | tx }}</button></div>
@@ -208,13 +219,13 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
     .hint { display: flex; justify-content: space-between; gap: 8px; margin: 4px 2px 0; font-size: 12px; color: var(--ink-3); } .warn { color: var(--danger-text, var(--danger)); font-weight: 600; }
     .editing { font-size: 13px; margin: 0 0 6px; color: var(--ink-3); } .link { background: none; border: 0; color: var(--brand-text); cursor: pointer; text-decoration: underline; font: inherit; }
     .menu { position: absolute; bottom: calc(100% - 4px); left: 12px; right: 12px; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-2, 0 6px 20px #0003); z-index: 5; }
-    .menu button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: inherit; font: inherit; } .menu button:hover, .menu button:focus-visible { background: var(--brand-soft); }
+    .menu button { width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: inherit; font: inherit; } .menu button.sel, .menu button:hover, .menu button:focus-visible { background: var(--brand-soft); }
     .msg { display: flex; flex-direction: column; gap: 4px; max-width: 100%; animation: enter .22s ease-out both; }
     .msg.me { align-items: flex-end; flex-direction: row; justify-content: flex-end; gap: 6px; }
     .bubble { max-width: min(720px, 94%); padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere; }
     .me .bubble { background: var(--brand); color: var(--on-brand); border-color: transparent; white-space: pre-wrap; }
     .bot .bubble { background: var(--surface-2, var(--surface)); } .bot { align-items: flex-start; }
-    .answer { margin: 0; white-space: pre-wrap; } .muted { color: var(--ink-3); font-size: 13px; } .pad { padding: 12px; }
+    .answer { margin: 0; white-space: pre-wrap; } .md p, .md ul, .md ol { margin: 0 0 6px; } .md > :last-child { margin-bottom: 0; } .md ul, .md ol { padding-left: 20px; } .muted { color: var(--ink-3); font-size: 13px; } .pad { padding: 12px; }
     .refused .bubble { border-style: dashed; background: var(--surface); } .refuse { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 6px; }
     .err { color: var(--danger-text, var(--danger)); } .err.inline { margin: 0; }
     .sources { margin: 10px 0 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .src { display: inline-flex; gap: 4px; align-items: center; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--brand-text); text-decoration: none; }
@@ -226,6 +237,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
     .reason { display: flex; gap: 6px; margin-top: 4px; width: min(520px, 100%); } .reason input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; }
     .chiprow { display: flex; flex-wrap: wrap; gap: 6px; } .follow { margin-top: 2px; } .grp { margin-top: 14px; } .grp h3, .limits h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); margin: 0 0 6px; }
     .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 8px; } .two ul { margin: 0; padding-left: 18px; font-size: 13px; }
+    .brief { text-align: left; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; } .brief h3 { font-size: 12px; text-transform: uppercase; color: var(--ink-3); margin: 0 0 4px; } .brief ul { margin: 0; padding-left: 18px; font-size: 13px; }
     .empty { margin: auto; max-width: 640px; text-align: center; } .empty h2 { margin: 8px 0 4px; font-family: var(--font-display, inherit); } .empty .grp { text-align: left; } .empty .chiprow { justify-content: flex-start; } .empty .limits { text-align: left; }
     .orb { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, var(--brand-soft), var(--brand)); flex: none; }
     .orb.big { width: 44px; height: 44px; box-shadow: 0 0 0 6px var(--brand-soft); }
@@ -283,6 +295,9 @@ export class Assistant {
   protected readonly editing = signal(false);
   protected readonly reasonFor = signal<string | null>(null); protected readonly reasonText = signal('');
   protected readonly mentionOptions = signal<{ id: string; name: string }[]>([]);
+  protected readonly mentionIndex = signal(0); private mentionPending = false; private mentionAnswered = '';
+  protected readonly briefing = signal<string[]>([]);
+  protected readonly md = mdBlocks;
   private mention: { id: string; name: string } | null = null;
   private abort: AbortController | null = null; private assistantId: string | null = null; private lastQuestion = ''; private stick = true;
   private readonly search$ = new Subject<string>(); private readonly mention$ = new Subject<string>();
@@ -298,9 +313,11 @@ export class Assistant {
     this.collapsed.set(typeof localStorage !== 'undefined' && localStorage.getItem('klx.assist.collapsed') === '1');
     this.api.get<Capabilities>('/assistant/capabilities').pipe(takeUntilDestroyed()).subscribe((c) => this.caps.set(c));
     this.loadList();
+    this.api.get<{ lines: string[] }>('/assistant/briefing').pipe(takeUntilDestroyed()).subscribe({ next: (b) => this.briefing.set(b.lines), error: () => undefined });
+    const preset = this.route.snapshot.queryParamMap.get('q'); if (preset) this.text.set(preset.slice(0, 500));
     this.search$.pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed()).subscribe((v) => { this.q.set(v); this.loadList(); });
-    this.mention$.pipe(debounceTime(150), distinctUntilChanged(), switchMap((v) => this.api.get<{ items: { id: string; name: string }[] }>('/employees', { q: v, size: 6 }).pipe(catchError(() => of({ items: [] })))), takeUntilDestroyed())
-      .subscribe((r) => this.mentionOptions.set(r.items.map((e) => ({ id: e.id, name: e.name }))));
+    this.mention$.pipe(debounceTime(150), distinctUntilChanged(), switchMap((v) => this.api.get<{ items: { id: string; name: string }[] }>('/employees', { q: v, size: 6 }).pipe(map((r) => ({ ...r, q: v })), catchError(() => of({ items: [], q: v })))), takeUntilDestroyed())
+      .subscribe((r) => { this.mentionPending = false; this.mentionAnswered = r.q; this.mentionIndex.set(0); this.mentionOptions.set(mentionAt(this.text(), this.caret()) ? r.items.map((e) => ({ id: e.id, name: e.name })) : []); });
     this.route.paramMap.pipe(map((p) => p.get('id')), takeUntilDestroyed()).subscribe((id) => {
       if (id === this.convId() || this.busy()) return;
       this.convId.set(id); this.error.set(''); this.msgs.set([]);
@@ -365,8 +382,16 @@ export class Assistant {
   protected syncCaret(): void { const el = this.composer()?.nativeElement; if (el) { this.caret.set(el.selectionStart); this.updateMention(); } }
   private updateMention(): void {
     if (!this.caps()?.mentions) return;
-    const at = mentionAt(this.text(), this.caret());
-    if (at) this.mention$.next(at.query); else this.mentionOptions.set([]);
+    const found = mentionAt(this.text(), this.caret());
+    // words typed after a name that was already picked are not part of it
+    const picked = this.mention?.name.replace(/\s+/g, '');
+    const at = found && !(picked && found.query.startsWith(picked + ' ')) ? found : null;
+    const query = at?.query.trim() ?? '';
+    if (at) {
+      // still waiting only when this exact text has not been searched yet
+      this.mentionPending = query !== this.mentionAnswered && !this.mentionOptions().some((p) => p.name.toLowerCase().includes(query.toLowerCase()));
+      this.mention$.next(query);
+    } else { this.mentionPending = false; this.mentionOptions.set([]); }
   }
   protected pickMention(p: { id: string; name: string }): void {
     const at = mentionAt(this.text(), this.caret()); if (!at) return;
@@ -375,6 +400,13 @@ export class Assistant {
   }
   protected pickSlash(cmd: string): void { const q = this.caps()?.slashCommands.find((s) => s.command === cmd)?.question; if (q) { this.text.set(''); this.ask(q); } }
   protected onKey(e: KeyboardEvent): void {
+    const options = this.mentionOptions();
+    if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); this.mentionIndex.update((i) => (i + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      // Enter in the "@" list picks the person; while the list is still loading, nothing half-typed is sent.
+      if (options.length) { e.preventDefault(); this.pickMention(options[this.mentionIndex()] ?? options[0]); return; }
+      if (this.mentionPending && mentionAt(this.text(), this.caret())?.query) { e.preventDefault(); return; }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.submit(); return; }
     if (e.key === 'Escape') { this.mentionOptions.set([]); }
     if (e.key === 'ArrowUp' && !this.text() && !this.busy()) { const el = e.target as HTMLTextAreaElement; if (el.selectionStart === 0) { e.preventDefault(); this.startEdit(); } }
@@ -396,7 +428,8 @@ export class Assistant {
     if (q.length > this.max()) { this.error.set(this.i18n.tx('Your question is longer than {n} characters.', { n: this.max() })); return; }
     const mention = this.mention && q.includes('@' + this.mention.name.replace(/\s+/g, '')) ? this.mention.id : undefined;
     const edit = this.editing();
-    this.text.set(''); this.editing.set(false); this.mention = null; this.mentionOptions.set([]);
+    this.text.set(''); this.editing.set(false); this.mention = null; this.mentionPending = false; this.mentionOptions.set([]);
+    const box = this.composer()?.nativeElement; if (box) box.value = '';   // the binding alone misses a chip click made over a typed draft
     void this.run({ message: q, mentionEmployeeId: mention, editLast: edit || undefined }, q, edit);
   }
   protected regenerate(): void { if (!this.busy()) void this.run({ regenerate: true }, this.lastQuestion, false, true); }

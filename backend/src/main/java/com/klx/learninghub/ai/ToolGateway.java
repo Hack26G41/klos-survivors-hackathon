@@ -65,12 +65,12 @@ public class ToolGateway {
             all.sort(Comparator.comparing((Map<String, Object> m) -> ComplianceEngine.NON_COMPLIANT.equals(m.get("compliance")) ? 0 : 1).thenComparing(m -> String.valueOf(m.get("deadline"))));
             String L = x.str("lang") == null ? "en" : x.str("lang");
             if (all.isEmpty()) return ok(x, all, Msg.t(L, "missing.none", "You have no overdue or at-risk mandatory training."), ev);
-            Map<String, Integer> overdueByDate = new LinkedHashMap<>(); List<String> atRisk = new ArrayList<>();
-            for (var o : all) { if (ComplianceEngine.NON_COMPLIANT.equals(o.get("compliance"))) overdueByDate.merge(String.valueOf(o.get("deadline")), 1, Integer::sum); else atRisk.add("\"" + o.get("title") + "\" (due " + o.get("deadline") + ")"); }
+            Map<String, List<String>> overdueByDate = new LinkedHashMap<>(); List<String> atRisk = new ArrayList<>();
+            for (var o : all) { if (ComplianceEngine.NON_COMPLIANT.equals(o.get("compliance"))) overdueByDate.computeIfAbsent(String.valueOf(o.get("deadline")), k -> new ArrayList<>()).add("“" + o.get("title") + "”"); else atRisk.add("\"" + o.get("title") + "\" (" + Msg.t(L, "missing.due", "due {0}", o.get("deadline")) + ")"); }
             List<String> parts = new ArrayList<>();
-            int g = 0; for (var e : overdueByDate.entrySet()) { if (g++ == 3) { parts.add("and " + (overdueByDate.size() - 3) + " more overdue groups"); break; } parts.add(Msg.t(L, "missing.overdue_since", "{0} overdue since {1}", e.getValue(), e.getKey())); }
-            if (!atRisk.isEmpty()) parts.add(Text.plural(atRisk.size(), "item at risk", "items at risk") + ": " + String.join(", ", atRisk.stream().limit(3).toList()) + (atRisk.size() > 3 ? " and " + (atRisk.size() - 3) + " more" : ""));
-            return ok(x, all, Msg.t(L, "missing.head", "You have {0} to complete: {1}.", Text.plural(all.size(), "mandatory item", "mandatory items"), String.join("; ", parts)), ev);
+            int g = 0; for (var e : overdueByDate.entrySet()) { if (g++ == 3) { parts.add("and " + (overdueByDate.size() - 3) + " more overdue groups"); break; } List<String> names = e.getValue(); parts.add(Msg.t(L, "missing.overdue_since", "{0} overdue since {1}", names.size(), e.getKey()) + " (" + String.join(", ", names.stream().limit(2).toList()) + (names.size() > 2 ? " " + Msg.t(L, "missing.more", "and {0} more", names.size() - 2) : "") + ")"); }
+            if (!atRisk.isEmpty()) parts.add(Msg.count(L, atRisk.size(), "atrisk", "item at risk", "items at risk") + ": " + String.join(", ", atRisk.stream().limit(3).toList()) + (atRisk.size() > 3 ? " and " + (atRisk.size() - 3) + " more" : ""));
+            return ok(x, all, Msg.t(L, "missing.head", "You have {0} to complete: {1}.", Msg.count(L, all.size(), "mandatory", "mandatory item", "mandatory items"), String.join("; ", parts)), ev);
         });
         reg("get_my_next_deadline", "Own next dated pending obligation.", List.of("EMPLOYEE"), x -> {
             LocalDate ref = x.s().config.referenceDate(); List<String> ev = new ArrayList<>();

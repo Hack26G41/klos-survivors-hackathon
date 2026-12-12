@@ -59,12 +59,18 @@ public class AiController {
                 case "tools/call" -> {
                     Map<String, Object> params = (Map<String, Object>) req.getOrDefault("params", Map.of());
                     var r = tools.call(c, String.valueOf(params.get("name")), (Map<String, Object>) params.getOrDefault("arguments", Map.of()));
-                    Map<String, Object> structured = new LinkedHashMap<>(); structured.put("referenceDate", r.referenceDate()); structured.put("availability", r.availability()); structured.put("evidenceIds", r.evidenceIds()); structured.put("data", r.data());
+                    Map<String, Object> structured = new LinkedHashMap<>(); structured.put("referenceDate", r.referenceDate()); structured.put("availability", r.availability()); structured.put("evidenceIds", r.evidenceIds()); structured.put("data", withoutLayout(r.data()));
                     res.put("result", Map.of("content", List.of(Map.of("type", "text", "text", Json.write(structured))), "structuredContent", structured, "isError", false));
                 }
                 default -> res.put("error", Map.of("code", -32601, "message", "Method not found"));
             }
         } catch (ApiException e) { res.put("error", Map.of("code", e.status.value(), "message", e.code)); }
         return res;
+    }
+
+    /** Tools carry their screen layout in "_present" for the chat; it is not part of the tool contract. */
+    private static Object withoutLayout(Object data) {
+        if (!(data instanceof Map<?, ?> m) || !m.containsKey("_present")) return data;
+        Map<Object, Object> copy = new LinkedHashMap<>(m); copy.remove("_present"); return copy;
     }
 }

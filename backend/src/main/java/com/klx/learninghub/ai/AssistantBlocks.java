@@ -16,8 +16,11 @@ public final class AssistantBlocks {
         public static Built empty() { return new Built(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()); }
     }
 
-    public static final Map<String, List<String>> STARTERS_EMPLOYEE = new LinkedHashMap<>(), STARTERS_MANAGER = new LinkedHashMap<>(), STARTERS_TRAINING = new LinkedHashMap<>();
+    public static final Map<String, List<String>> STARTERS_EMPLOYEE = new LinkedHashMap<>(), STARTERS_MANAGER = new LinkedHashMap<>(), STARTERS_TRAINING = new LinkedHashMap<>(), STARTERS_FINANCE = new LinkedHashMap<>();
     static {
+        STARTERS_FINANCE.put("Approvals", List.of("What is waiting for my approval?", "What are the largest pending requests?"));
+        STARTERS_FINANCE.put("Spend", List.of("What is the budget status?", "Show spend by provider"));
+        STARTERS_FINANCE.put("Checks", List.of("Are there any cost anomalies?", "Compare spend with last year"));
         STARTERS_EMPLOYEE.put("Deadlines", List.of("What is my next deadline?", "Do I have certifications expiring soon?"));
         STARTERS_EMPLOYEE.put("My training", List.of("Which mandatory trainings am I missing?", "What is my compliance status?"));
         STARTERS_EMPLOYEE.put("Learn more", List.of("What courses are recommended for me?", "How far am I in my learning path?"));
@@ -29,11 +32,11 @@ public final class AssistantBlocks {
         STARTERS_TRAINING.put("Administration", List.of("How many training requests are pending?", "What are the import diagnostics?"));
     }
 
-    public static Map<String, List<String>> starters(String role) { return switch (role) { case "MANAGER" -> STARTERS_MANAGER; case "TRAINING" -> STARTERS_TRAINING; default -> STARTERS_EMPLOYEE; }; }
+    public static Map<String, List<String>> starters(String role) { return switch (role) { case "MANAGER" -> STARTERS_MANAGER; case "TRAINING" -> STARTERS_TRAINING; case "FINANCE" -> STARTERS_FINANCE; default -> STARTERS_EMPLOYEE; }; }
 
     /** Two in-scope questions shown after a refusal. */
     public static List<String> refusalSuggestions(String role) {
-        return switch (role) { case "MANAGER" -> List.of("Who in my team is non-compliant?", "How is my team doing overall?"); case "TRAINING" -> List.of("What is the overall compliance rate?", "Which obligations are overdue?");
+        return switch (role) { case "FINANCE" -> List.of("What is waiting for my approval?", "What is the budget status?"); case "MANAGER" -> List.of("Who in my team is non-compliant?", "How is my team doing overall?"); case "TRAINING" -> List.of("What is the overall compliance rate?", "Which obligations are overdue?");
             default -> List.of("What is my next deadline?", "Which mandatory trainings am I missing?"); };
     }
 
@@ -41,9 +44,10 @@ public final class AssistantBlocks {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("role", role);
         m.put("canDo", switch (role) {
-            case "MANAGER" -> List.of("Answer questions about you and your direct reports", "Summarise team compliance, at-risk and overdue people, upcoming deadlines", "Look up one team member with @name", "Propose a reminder to overdue people (you confirm first)");
-            case "TRAINING" -> List.of("Answer questions about company compliance, overdue obligations, requests, imports, IFCAM and configuration", "Look up one person with @name", "Propose a reminder to everyone overdue (you confirm first)");
-            default -> List.of("Answer questions about your own deadlines, trainings, certifications, recommendations and paths", "Draft a training request for you to confirm");
+            case "MANAGER" -> List.of("Answer questions about you and your direct reports", "Summarise team compliance with the trend, needs, availability and deadlines", "Prepare approvals and rejections, assignments, reminders and delegations for you to confirm", "Look up one team member by name or @name");
+            case "TRAINING" -> List.of("Rank and break down company compliance, and show what a date change would alter", "Prepare approvals, reminders by business unit and new courses for you to confirm", "Answer questions about the catalogue, imports, IFCAM and audit history", "Look up one person by name or @name");
+            case "FINANCE" -> List.of("Show paid requests waiting for you and prepare decisions for you to confirm", "Show spend by provider, history, comparisons and unusual costs", "Say when no budget is defined instead of estimating one");
+            default -> List.of("Answer questions about your own deadlines, trainings, certifications, recommendations and paths", "Prepare course requests, withdrawals, renewals and reminders for you to confirm", "Plan courses for a learning goal and compare courses");
         });
         m.put("cannotDo", switch (role) {
             case "MANAGER" -> List.of("Show people outside your team", "Change anything without your explicit confirmation", "Answer questions unrelated to training and compliance");
@@ -52,11 +56,13 @@ public final class AssistantBlocks {
         });
         m.put("starters", starters(role));
         List<Map<String, String>> sl = new ArrayList<>();
-        sl.add(Map.of("command", "/deadline", "question", slash(role, "/deadline")));
-        sl.add(Map.of("command", "/missing", "question", slash(role, "/missing")));
-        if (!role.equals("EMPLOYEE")) sl.add(Map.of("command", "/team", "question", slash(role, "/team")));
+        if (!role.equals("FINANCE")) {
+            sl.add(Map.of("command", "/deadline", "question", slash(role, "/deadline")));
+            sl.add(Map.of("command", "/missing", "question", slash(role, "/missing")));
+        }
+        if (!role.equals("EMPLOYEE") && !role.equals("FINANCE")) sl.add(Map.of("command", "/team", "question", slash(role, "/team")));
         m.put("slashCommands", sl);
-        m.put("mentions", !role.equals("EMPLOYEE"));
+        m.put("mentions", role.equals("MANAGER") || role.equals("TRAINING"));
         return m;
     }
 
@@ -87,6 +93,10 @@ public final class AssistantBlocks {
         if (t == null || !"AVAILABLE".equals(t.availability()) || t.data() == null) return;
         String base = "/" + role.toLowerCase(Locale.ROOT);
         Object d = t.data();
+        if (d instanceof Map<?, ?> dm && dm.get("_present") instanceof Map<?, ?> pr) {   // the newer tools describe their own presentation
+            b.blocks.addAll((List<Map<String, Object>>) pr.get("blocks")); b.sources.addAll((List<Map<String, Object>>) pr.get("sources")); b.followUps.addAll((List<Map<String, Object>>) pr.get("followUps"));
+            return;
+        }
         switch (tool) {
             case "get_my_learning_profile" -> {
                 Map<String, Object> m = (Map<String, Object>) d;

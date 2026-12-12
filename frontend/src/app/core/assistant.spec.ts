@@ -44,6 +44,7 @@ describe('4.2 composer: slash commands and mentions', () => {
     expect(mentionAt('How is @ad', 10)).toEqual({ query: 'ad', start: 7 });
     expect(mentionAt('mail a@b.com', 12)).toBeNull();
     expect(mentionAt('no mention', 5)).toBeNull();
+    expect(mentionAt('show @Adriana Est', 17)).toEqual({ query: 'Adriana Est', start: 5 });
     const at1 = mentionAt('How is @ad doing', 10)!;
     const r = applyMention('How is @ad doing', at1, 'Adriana Ramos');
     expect(r.text.startsWith('How is @AdrianaRamos ')).toBe(true);

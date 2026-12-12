@@ -26,6 +26,15 @@ public final class Msg {
         m("stage.TRAINING", "l'équipe Formation", "a equipa de Formação");
         m("stage.FINANCE", "la Finance", "as Finanças");
         m("plural.request", "demande(s)", "pedido(s)");
+        m("plural.mandatory", "formation(s) obligatoire(s)", "formação(ões) obrigatória(s)");
+        m("plural.atrisk", "formation(s) à risque", "formação(ões) em risco");
+        m("missing.more", "et {0} de plus", "e mais {0}");
+        m("missing.due", "échéance {0}", "prazo {0}");
+        m("req.counts", "{0} approuvée(s), {1} refusée(s)", "{0} aprovado(s), {1} rejeitado(s)");
+        m("approvals.free", "{0} à coût zéro.", "{0} sem custo.");
+        m("approvals.unusual", "{0} avec un coût inhabituel.", "{0} com um custo invulgar.");
+        m("budget.noremaining", "Dépensé {0} € et prévu {1} € sont indiqués sans reste.", "Gasto {0} € e previsto {1} € são apresentados sem valor restante.");
+        m("withdraw.already", "{0} est déjà annulée.", "{0} já está cancelado.");
         m("withdraw.notpending", "{0} ne peut plus être annulée : elle est {1}.", "{0} já não pode ser cancelado: está {1}.");
         m("withdraw.found", "Je peux annuler {0} « {1} » (en attente). Confirmez ci-dessous.", "Posso cancelar {0} «{1}» (pendente). Confirme abaixo.");
         m("withdraw.none", "Je ne trouve aucune demande correspondante.", "Não encontro nenhum pedido correspondente.");
@@ -73,6 +82,9 @@ public final class Msg {
         m("greeting", "Bonjour ! Voici ce que je peux faire pour vous :", "Olá! Eis o que posso fazer por si:");
         m("rank.head", "{0} unités sur {1}, du taux le plus bas au plus haut (taux employés conformes, à risque inclus)", "{0} de {1} unidades, da taxa mais baixa à mais alta (taxa de colaboradores conformes, em risco incluídos)");
     }
+
+    /** "3 requests" in the asked language; French and Portuguese use the plural.* wording. */
+    public static String count(String lang, long n, String key, String one, String many) { return n + " " + t(lang, "plural." + key, n == 1 ? one : many); }
 
     public static String t(String lang, String key, String en, Object... args) {
         String s = en;

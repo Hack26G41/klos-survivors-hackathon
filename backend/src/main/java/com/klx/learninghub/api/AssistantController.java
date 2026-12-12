@@ -18,7 +18,10 @@ public class AssistantController {
     private final AssistantService svc;
     public AssistantController(AssistantService svc) { this.svc = svc; }
 
-    private static Caller who(Caller c) { return c.require("EMPLOYEE", "MANAGER", "TRAINING"); }
+    private static Caller who(Caller c) { return c.require("EMPLOYEE", "MANAGER", "TRAINING", "FINANCE"); }
+
+    @GetMapping("/briefing")
+    public Map<String, Object> briefing(Caller c) { return svc.briefing(who(c)); }
 
     @GetMapping("/capabilities")
     public Map<String, Object> capabilities(Caller c) { return svc.capabilities(who(c)); }

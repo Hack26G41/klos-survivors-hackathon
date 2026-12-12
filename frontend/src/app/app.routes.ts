@@ -74,6 +74,7 @@ export const routes: Routes = [
     page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail), 'Request'),
     page('budget', () => import('./pages/insights').then((m) => m.Budget)),
     page('history', () => import('./pages/finance').then((m) => m.FinanceHistory)),
+    assistantRoute,
   ]),
   // Signed-out users are sent to /login; signed-in users see a real 404 page.
   { path: '**', title: 'Page not found', canActivate: [loggedIn], loadComponent: () => import('./pages/not-found').then((m) => m.NotFound) },

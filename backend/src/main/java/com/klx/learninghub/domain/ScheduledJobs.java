@@ -21,10 +21,10 @@ public class ScheduledJobs {
     private static final Logger log = LoggerFactory.getLogger(ScheduledJobs.class);
     public static final String ENABLED = "ifcam_schedule_enabled", TIME = "ifcam_schedule_time", LAST_DAY = "ifcam_schedule_last_day", LAST_ATTEMPT = "ifcam_schedule_last_attempt";
     private final Props props; private final ReminderService reminders; private final WorkflowController workflow; private final TrendService trends;
-    private final SettingsService settings; private final IfcamService ifcam; private final JdbcTemplate jdbc; private final AuditService audit; private final AssistantService assistant;
+    private final SettingsService settings; private final IfcamService ifcam; private final JdbcTemplate jdbc; private final AuditService audit; private final AssistantService assistant; private final com.klx.learninghub.ai.Actions actions;
 
-    public ScheduledJobs(Props props, ReminderService reminders, WorkflowController workflow, TrendService trends, SettingsService settings, IfcamService ifcam, JdbcTemplate jdbc, AuditService audit, AssistantService assistant) {
-        this.props = props; this.reminders = reminders; this.workflow = workflow; this.trends = trends; this.settings = settings; this.ifcam = ifcam; this.jdbc = jdbc; this.audit = audit; this.assistant = assistant;
+    public ScheduledJobs(Props props, ReminderService reminders, WorkflowController workflow, TrendService trends, SettingsService settings, IfcamService ifcam, JdbcTemplate jdbc, AuditService audit, AssistantService assistant, com.klx.learninghub.ai.Actions actions) {
+        this.props = props; this.reminders = reminders; this.workflow = workflow; this.trends = trends; this.settings = settings; this.ifcam = ifcam; this.jdbc = jdbc; this.audit = audit; this.assistant = assistant; this.actions = actions;
     }
 
     @Scheduled(cron = "${klx.jobs.daily-cron:0 0 6 * * *}")
@@ -42,6 +42,7 @@ public class ScheduledJobs {
         try {
             Integer emps = jdbc.queryForObject("select count(*) from employee", Integer.class);
             assistant.purgeDeleted();
+            if (emps != null && emps > 0) actions.deliverPersonalReminders();
             if (emps != null && emps > 0) trends.backfillIfEmpty();
             if (due(LocalDateTime.now())) runScheduledSync();
         } catch (RuntimeException e) { log.error("Scheduler tick failed", e); }

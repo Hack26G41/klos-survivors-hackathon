@@ -137,10 +137,10 @@ public class ExtraTools {
                     case "APPROVED" -> Msg.t(L, "req.one.approved", "{0} “{1}” is approved ({2}).", r.requestId(), t, decisionsText(r));
                     default -> Msg.t(L, "req.one.rejected", "{0} “{1}” was rejected ({2}).", r.requestId(), t, decisionsText(r));
                 };
-            } else if (pending == 0 && !filtered) summary = Msg.t(L, "req.nothing_waiting", "Nothing is waiting: all your requests are decided.") + " " + Msg.t(L, "req.total", "You have {0} in total ({1}).", Text.plural(sel.size(), "request", "requests"), approved + " approved, " + rejected + " rejected");
+            } else if (pending == 0 && !filtered) summary = Msg.t(L, "req.nothing_waiting", "Nothing is waiting: all your requests are decided.") + " " + Msg.t(L, "req.total", "You have {0} in total ({1}).", Msg.count(L, sel.size(), "request", "request", "requests"), Msg.t(L, "req.counts", "{0} approved, {1} rejected", approved, rejected));
             else {
                 String list = sel.stream().filter(r -> "PENDING".equals(r.state())).limit(5).map(r -> r.requestId() + " “" + courseTitle(s, r) + "” (" + stageLabel(r.stage(), L) + ", " + WorkflowController.waitingDays(r, s) + " d)").collect(Collectors.joining("; "));
-                summary = Msg.t(L, "req.waiting", "You have {0} waiting: {1}.", Text.plural(pending, "request", "requests"), list) + " " + Msg.t(L, "req.total", "You have {0} in total ({1}).", Text.plural(sel.size(), "request", "requests"), approved + " approved, " + rejected + " rejected");
+                summary = Msg.t(L, "req.waiting", "You have {0} waiting: {1}.", Msg.count(L, pending, "request", "request", "requests"), list) + " " + Msg.t(L, "req.total", "You have {0} in total ({1}).", Msg.count(L, sel.size(), "request", "request", "requests"), Msg.t(L, "req.counts", "{0} approved, {1} rejected", approved, rejected));
             }
             List<Map<String, Object>> tr = new ArrayList<>();
             for (var r : rows) tr.add(map("id", link(r.get("id"), (String) r.get("route")), "course", r.get("courseTitle"), "state", r.get("state"), "stage", r.get("nextApprover"), "waiting", "PENDING".equals(r.get("state")) ? r.get("waitingDays") + " / " + r.get("slaDays") : null));
@@ -164,7 +164,7 @@ public class ExtraTools {
             } else {
                 var mand = x.cr().byEmployeeObl().getOrDefault(me, List.of()).stream().filter(o -> o.kind().equals("TRAINING") && !o.compliance().equals(ComplianceEngine.COMPLIANT) && !"COMPLETED".equals(o.trainingStatus())).sorted(Comparator.comparing((Obligation o) -> o.deadline() == null ? LocalDate.MAX : o.deadline())).limit(3).toList();
                 Set<String> done = s.activities.stream().filter(a -> me.equals(a.employeeId()) && a.completed() && a.courseId() != null).map(Activity::courseId).collect(Collectors.toSet());
-                Set<String> asked = s.requests.values().stream().filter(r -> r.employeeId().equals(me) && !"REJECTED".equals(r.state()) && r.courseId() != null).map(Request::courseId).collect(Collectors.toSet());
+                Set<String> asked = s.requests.values().stream().filter(r -> r.employeeId().equals(me) && Actions.counts(r.state()) && r.courseId() != null).map(Request::courseId).collect(Collectors.toSet());
                 Set<UUID> peers = emp == null || emp.bu() == null ? Set.of() : s.employees.values().stream().filter(e -> emp.bu().equals(e.bu()) && !e.id().equals(me)).map(Emp::id).collect(Collectors.toSet());
                 Map<String, Long> pop = s.activities.stream().filter(a -> a.completed() && a.courseId() != null && peers.contains(a.employeeId())).collect(Collectors.groupingBy(Activity::courseId, Collectors.counting()));
                 var popular = pop.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey())).map(e -> s.courses.get(e.getKey())).filter(c -> c != null && c.orderable() && !done.contains(c.courseId()) && !asked.contains(c.courseId())).limit(3).toList();
@@ -220,7 +220,7 @@ public class ExtraTools {
             for (String w : new ArrayList<>(words)) for (String syn : SYN.getOrDefault(w, List.of())) if (!words.contains(syn)) words.add(syn);
             UUID me = x.c().employeeId();
             Set<String> skip = new HashSet<>(); s.activities.stream().filter(a -> me.equals(a.employeeId()) && a.completed() && a.courseId() != null).forEach(a -> skip.add(a.courseId()));
-            s.requests.values().stream().filter(r -> r.employeeId().equals(me) && !"REJECTED".equals(r.state()) && r.courseId() != null).forEach(r -> skip.add(r.courseId()));
+            s.requests.values().stream().filter(r -> r.employeeId().equals(me) && Actions.counts(r.state()) && r.courseId() != null).forEach(r -> skip.add(r.courseId()));
             List<Course> ranked = CatalogueSearch.rank(s.courses.values().stream().filter(c -> c.orderable() && !skip.contains(c.courseId())).toList(), String.join(" ", words));
             List<Course> pick = ranked.stream().limit(5).toList();
             List<String> ev = pick.stream().map(c -> "course:" + c.courseId()).toList();
@@ -236,7 +236,7 @@ public class ExtraTools {
                 BigDecimal hours = pick.stream().map(c -> c.hours() == null ? BigDecimal.ZERO : c.hours()).reduce(BigDecimal.ZERO, BigDecimal::add), cost = pick.stream().map(c -> c.cost() == null ? BigDecimal.ZERO : c.cost()).reduce(BigDecimal.ZERO, BigDecimal::add);
                 List<Map<String, Object>> items = pick.stream().map(c -> { Map<String, Object> m = new LinkedHashMap<>(Views.course(c)); m.put("approvalPath", approvalPath(c.cost() != null && c.cost().signum() > 0, L)); return m; }).toList();
                 d = map("topic", topic, "courses", items, "totalHours", hours, "totalCostEur", cost, "learningPath", path);
-                summary = Msg.t(L, "goal.head", "Here is a plan of {0} courses for “{1}” ({2} h, {3} € in total).", pick.size(), topic, h1(hours), eur(cost)) + (path == null ? "" : " There is also a learning path called “" + path + "”.");
+                summary = Msg.t(L, "goal.head", "Here is a plan of {0} course(s) for “{1}” ({2} h, {3} € in total).", pick.size(), topic, h1(hours), eur(cost)) + (path == null ? "" : " There is also a learning path called “" + path + "”.");
                 blocks.add(table("Learning plan", List.of(col("title", "Course", "text"), col("hours", "Hours", "hours"), col("cost", "Cost", "eur"), col("approval", "Approval path", "text")), items.stream().map(m -> map("title", m.get("title"), "hours", m.get("durationHours"), "cost", m.get("costEur"), "approval", m.get("approvalPath"))).toList(), items.size(), b + "/catalogue", "Open catalogue"));
             }
             d.put("_present", present(blocks, List.of(src("Catalogue", b + "/catalogue")), List.of(ask("What is my next deadline?"))));
@@ -262,7 +262,7 @@ public class ExtraTools {
             String mine = "";
             if (x.c().role().equals("EMPLOYEE")) {
                 UUID me = x.c().employeeId(); final String cid = c.courseId();
-                var req = s.requests.values().stream().filter(r -> r.employeeId().equals(me) && cid.equals(r.courseId()) && !"REJECTED".equals(r.state())).findFirst();
+                var req = s.requests.values().stream().filter(r -> r.employeeId().equals(me) && cid.equals(r.courseId()) && Actions.counts(r.state())).findFirst();
                 boolean done = s.activities.stream().anyMatch(a -> me.equals(a.employeeId()) && cid.equals(a.courseId()) && a.completed());
                 d.put("myRequestId", req.map(Request::requestId).orElse(null)); d.put("completedByMe", done);
                 mine = done ? Msg.t(L, "course.status.completed", "You have already completed it.") : req.isPresent() ? Msg.t(L, "course.status.requested", "You have already requested it ({0}).", req.get().requestId()) : Msg.t(L, "course.status.none", "You have not requested or completed it.");
@@ -289,8 +289,8 @@ public class ExtraTools {
             rows.sort(Comparator.comparing((Map<String, Object> m) -> ((Number) m.get("waitingDays")).longValue()).reversed().thenComparing(m -> String.valueOf(m.get("id"))));
             long esc = rows.stream().filter(m -> Boolean.TRUE.equals(m.get("escalated"))).count(); long zero = rows.stream().filter(m -> Boolean.TRUE.equals(m.get("zeroCost"))).count(); long anomalies = rows.stream().filter(m -> m.get("anomaly") != null).count();
             String summary = rows.isEmpty() ? Msg.t(L, "approvals.none", "Nothing is waiting for your decision.")
-                    : Msg.t(L, "approvals.some", "{0} waiting for your decision{1}.", Text.plural(rows.size(), "request is", "requests are"), esc > 0 ? Msg.t(L, "approvals.escalated", ", {0} of them escalated", esc) : "")
-                    + " " + rows.stream().limit(4).map(m -> m.get("id") + " (" + m.get("employeeName") + ", " + m.get("waitingDays") + " d)").collect(Collectors.joining("; ")) + (rows.size() > 4 ? " …" : ".") + (zero > 0 ? " " + zero + " cost nothing." : "") + (fin && anomalies > 0 ? " " + anomalies + " with an unusual cost." : "");
+                    : Msg.t(L, "approvals.some", "{0} waiting for your decision{1}.", Msg.count(L, rows.size(), "request", "request is", "requests are"), esc > 0 ? Msg.t(L, "approvals.escalated", ", {0} of them escalated", esc) : "")
+                    + " " + rows.stream().limit(4).map(m -> m.get("id") + " (" + m.get("employeeName") + ", " + m.get("waitingDays") + " d)").collect(Collectors.joining("; ")) + (rows.size() > 4 ? " …" : ".") + (zero > 0 ? " " + Msg.t(L, "approvals.free", "{0} cost nothing.", zero) : "") + (fin && anomalies > 0 ? " " + Msg.t(L, "approvals.unusual", "{0} with an unusual cost.", anomalies) : "");
             List<Map<String, Object>> tr = new ArrayList<>();
             for (var m : rows) { Map<String, Object> t = map("id", link(m.get("id"), (String) m.get("route")), "person", m.get("employeeName"), "course", m.get("courseTitle"), "cost", m.get("costEur"), "waiting", m.get("waitingDays") + " / " + m.get("slaDays"), "state", Boolean.TRUE.equals(m.get("escalated")) ? "ESCALATED" : "PENDING"); if (fin) t.put("note", m.get("anomaly")); tr.add(t); }
             List<Map<String, Object>> cols = new ArrayList<>(List.of(col("id", "Request", "link"), col("person", "Person", "text"), col("course", "Course", "text"), col("cost", "Cost", "eur"), col("waiting", "Waiting / SLA (days)", "text"), col("state", "State", "status")));
@@ -348,23 +348,24 @@ public class ExtraTools {
             return ok(x, d, summary, List.of("team:" + x.c().employeeId()));
         });
         g.add("get_delegation_candidates", "People who hold the Manager role and could receive a delegation.", List.of("MANAGER"), x -> {
-            var l = jdbc.queryForList("select distinct e.id, e.name from user_role ur join user_account ua on ua.id = ur.user_id join employee e on e.id = ua.employee_id where ur.role = 'MANAGER' and e.id <> ? order by e.name", x.c().employeeId());
+            var l = jdbc.queryForList("select distinct e.id, e.full_name as name from user_role ur join user_account ua on ua.id = ur.user_id join employee e on e.id = ua.employee_id where ur.role = 'MANAGER' and e.id <> ? order by e.full_name", x.c().employeeId());
             Map<String, Object> d = map("items", l); d.put("_present", present(List.of(), List.of(src("Delegations", base(x) + "/delegations")), List.of()));
             return ok(x, d, l.size() + " managers can receive a delegation.", List.of("delegation:candidates"));
         });
 
         // ===================================================== TRAINING
         g.add("get_compliance_ranking", "All business units ranked by employee compliance rate, ascending or descending.", List.of("TRAINING"), x -> {
-            String order = "desc".equals(x.str("order")) ? "desc" : "asc";
+            String order = "desc".equals(x.str("query")) ? "desc" : "asc";
             var k = kpis.compute(x.vis(), new KpiService.Filter(null, null, null, null));
             @SuppressWarnings("unchecked") var comp = (Map<String, Object>) k.get("compliance");
             @SuppressWarnings("unchecked") List<Map<String, Object>> bus = new ArrayList<>((List<Map<String, Object>>) comp.get("byBusinessUnit"));
+            int all = bus.size(); bus.removeIf(m -> ((Map<?, ?>) m.get("employeeRate")).get("value") == null); int noData = all - bus.size();
             Comparator<Map<String, Object>> cmp = Comparator.comparing(m -> { Object v = ((Map<?, ?>) m.get("employeeRate")).get("value"); return v == null ? new BigDecimal("999") : (BigDecimal) v; });
             bus.sort(order.equals("asc") ? cmp.thenComparing(m -> String.valueOf(m.get("businessUnit"))) : cmp.reversed().thenComparing(m -> String.valueOf(m.get("businessUnit"))));
             List<Map<String, Object>> rows = new ArrayList<>(); for (var u : bus) { var r = (Map<?, ?>) u.get("employeeRate"); rows.add(map("bu", u.get("businessUnit"), "people", u.get("activeEmployees"), "rate", r.get("display") + "%", "ratio", r.get("numerator") + "/" + r.get("denominator"))); }
             int shown = Math.min(rows.size(), AssistantBlocks.MAX_ROWS);
             String def = "Employee compliance rate = employees compliant (including at risk) / employees with obligations, as in Analytics.";
-            String summary = (order.equals("asc") ? "Lowest compliance first" : "Highest compliance first") + ", showing " + shown + " of " + rows.size() + " business units: " + rows.stream().limit(5).map(m -> m.get("bu") + " " + m.get("rate")).collect(Collectors.joining(", ")) + ". " + def;
+            String summary = (order.equals("asc") ? "Lowest compliance first" : "Highest compliance first") + ", showing " + shown + " of " + rows.size() + " business units: " + rows.stream().limit(5).map(m -> m.get("bu") + " " + m.get("rate")).collect(Collectors.joining(", ")) + ". " + (noData > 0 ? noData + (noData == 1 ? " unit has" : " units have") + " no rate (no obligations) and " + (noData == 1 ? "is" : "are") + " left out. " : "") + def;
             Map<String, Object> d = map("order", order, "total", rows.size(), "rows", rows, "definition", def);
             d.put("_present", present(List.of(table(order.equals("asc") ? "Lowest compliance first" : "Highest compliance first", List.of(col("bu", "Business unit", "text"), col("people", "Active people", "number"), col("rate", "Employee rate", "text"), col("ratio", "Compliant / total", "text")), rows, rows.size(), base(x) + "/executive", "Open Analytics")), List.of(src("Analytics", base(x) + "/executive")), List.of(ask("Which obligations are overdue?"))));
             return ok(x, d, summary, List.of("kpi:rev" + x.s().config.revision()));
@@ -402,7 +403,8 @@ public class ExtraTools {
         g.add("get_whatif", "What would change if the reference date moved (preview only, nothing is saved).", List.of("TRAINING"), x -> {
             Snapshot s = x.s(); Config cur = s.config; String ds = x.str("date");
             if (ds == null || ds.isBlank()) return ok(x, map("needsDate", true), "Tell me the date to test, for example “What changes if the reference date moves to 2027-01-15?”.", List.of());
-            LocalDate nd = LocalDate.parse(ds);
+            LocalDate nd;
+            try { nd = LocalDate.parse(ds); } catch (java.time.format.DateTimeParseException e) { throw ApiException.bad("INVALID_INPUT", "date must be a date like 2027-01-15"); }
             Config n = new Config(cur.revision() + 1, nd, cur.intervalStart(), cur.intervalEnd(), cur.shortHours(), cur.warnShort(), cur.warnLong(), cur.warnCert(), cur.initialDeadlineDays(), cur.atRiskCompliant(), cur.reminderDays(), cur.trainingApprover(), cur.financeApprover());
             Snapshot s2 = s.withConfig(n);
             Map<String, Object> cmp = new LinkedHashMap<>(trends.compare(s, s2, cur.referenceDate(), nd));
@@ -424,7 +426,7 @@ public class ExtraTools {
             if (r == null) return ok(x, map("found", false), "I cannot find request " + id + ".", List.of());
             List<Map<String, Object>> ds = new ArrayList<>();
             for (Decision dc : r.decisions()) { Emp a = dc.actor() == null ? null : s.emp(dc.actor()); ds.add(map("role", dc.role(), "decision", dc.decision(), "date", String.valueOf(dc.date()), "actor", a == null ? null : a.name(), "comment", dc.comment(), "onBehalfOf", dc.onBehalfOf() == null || s.emp(dc.onBehalfOf()) == null ? null : s.emp(dc.onBehalfOf()).name())); }
-            String summary = r.requestId() + " (" + courseTitle(s, r) + ") is " + r.state().toLowerCase(Locale.ROOT) + (r.decisions().isEmpty() ? " with no decision yet." : ": " + ds.stream().map(m -> m.get("role") + " " + String.valueOf(m.get("decision")).toLowerCase(Locale.ROOT) + " by " + (m.get("actor") == null ? "unknown" : m.get("actor")) + " on " + m.get("date")).collect(Collectors.joining("; ")) + ".");
+            String summary = r.requestId() + " (" + courseTitle(s, r) + ") is " + r.state().toLowerCase(Locale.ROOT) + (r.decisions().isEmpty() ? " with no decision yet." : ": " + ds.stream().map(m -> m.get("role") + " " + String.valueOf(m.get("decision")).toLowerCase(Locale.ROOT) + (m.get("actor") == null ? " (approver not recorded)" : " by " + m.get("actor")) + " on " + m.get("date")).collect(Collectors.joining("; ")) + ".");
             Map<String, Object> d = map("found", true, "id", r.requestId(), "state", r.state(), "decisions", ds);
             d.put("_present", present(List.of(table("Decisions on " + r.requestId(), List.of(col("role", "Stage", "text"), col("decision", "Decision", "status"), col("actor", "By", "text"), col("date", "Date", "date")), ds.stream().map(m -> map("role", m.get("role"), "decision", m.get("decision"), "actor", m.get("actor"), "date", m.get("date"))).toList(), ds.size(), null, null)), List.of(src("Request", base(x) + "/approvals/" + r.requestId()), src("Audit", base(x) + "/audit")), List.of()));
             return ok(x, d, summary, List.of("request:" + r.requestId()));
@@ -448,7 +450,12 @@ public class ExtraTools {
             List<Map<String, Object>> sel = bus.stream().filter(m -> bu == null || bu.equalsIgnoreCase(String.valueOf(m.get("businessUnit")))).filter(m -> !over || Boolean.TRUE.equals(m.get("overBudget"))).toList();
             boolean anyBudget = bus.stream().anyMatch(m -> bd(m.get("budget")).signum() > 0);
             String summary;
-            if (!anyBudget) summary = Msg.t(L, "budget.none", "No budget defined for {0}.", year) + " Spent " + eur(bd(((Map<?, ?>) rep.get("total")).get("spent"))) + " € and forecast " + eur(bd(((Map<?, ?>) rep.get("total")).get("forecast"))) + " € are shown without a remaining value.";
+            if (!anyBudget) {
+                // for one business unit, its own figures; a unit with no line has spent nothing
+                BigDecimal spent = bu == null ? bd(((Map<?, ?>) rep.get("total")).get("spent")) : sel.stream().map(m -> bd(m.get("spent"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal forecast = bu == null ? bd(((Map<?, ?>) rep.get("total")).get("forecast")) : sel.stream().map(m -> bd(m.get("forecast"))).reduce(BigDecimal.ZERO, BigDecimal::add);
+                summary = Msg.t(L, "budget.none", "No budget defined for {0}.", year) + (bu == null ? "" : " (" + bu + ")") + " " + Msg.t(L, "budget.noremaining", "Spent {0} € and forecast {1} € are shown without a remaining value.", eur(spent), eur(forecast));
+            }
             else if (over) summary = sel.isEmpty() ? "No business unit is over budget for " + year + "." : sel.size() + " business unit(s) are over budget: " + sel.stream().limit(5).map(m -> m.get("businessUnit") + " (" + eur(bd(m.get("remaining"))) + " €)").collect(Collectors.joining(", ")) + ".";
             else if (bu != null && sel.isEmpty()) summary = "I cannot find business unit " + bu + " in the " + year + " budget.";
             else if (bu != null) { var m = sel.get(0); summary = bd(m.get("budget")).signum() == 0 ? Msg.t(L, "budget.none", "No budget defined for {0}.", year) + " (" + m.get("businessUnit") + ")" : Msg.t(L, "budget.bu", "{0}: budget {1} €, spent {2} €, forecast {3} €, remaining {4} €.", m.get("businessUnit"), eur(bd(m.get("budget"))), eur(bd(m.get("spent"))), eur(bd(m.get("forecast"))), eur(bd(m.get("remaining")))); }
@@ -468,6 +475,13 @@ public class ExtraTools {
                 summary = b2.signum() == 0 ? "Approved spend in " + year + " is " + eur(a) + " €. There is no approved spend recorded for " + (year - 1) + ", so there is nothing to compare with." : "Approved spend: " + eur(a) + " € in " + year + " against " + eur(b2) + " € in " + (year - 1) + ".";
                 d = map("year", year, "thisYear", a, "lastYear", b2);
                 blocks.add(stats(List.of(tile(String.valueOf(year), eur(a) + " €", null), tile(String.valueOf(year - 1), eur(b2) + " €", null))));
+            } else if (dim.equals("bu")) {
+                Map<String, BigDecimal> by = new TreeMap<>();
+                for (Request r : paid) if (r.date().getYear() == year) { Emp e = s.emp(r.employeeId()); by.merge(e == null || e.bu() == null ? "Unknown" : e.bu(), r.cost(), BigDecimal::add); }
+                List<Map<String, Object>> rows = by.entrySet().stream().sorted(Map.Entry.<String, BigDecimal>comparingByValue().reversed()).map(e -> map("bu", e.getKey(), "spent", e.getValue())).toList();
+                summary = rows.isEmpty() ? "No approved spend recorded for " + year + "." : "Approved spend " + year + " by business unit: " + rows.stream().limit(5).map(m -> m.get("bu") + " " + eur(bd(m.get("spent"))) + " €").collect(Collectors.joining(", ")) + ".";
+                d = map("year", year, "items", rows);
+                if (!rows.isEmpty()) blocks.add(table("Spend by business unit " + year, List.of(col("bu", "Business unit", "text"), col("spent", "Spent", "eur")), rows, rows.size(), null, null));
             } else {
                 Map<String, BigDecimal> by = new TreeMap<>();
                 for (Request r : paid) if (r.date().getYear() == year) { Course c = r.courseId() == null ? null : s.courses.get(r.courseId()); by.merge(c == null || c.provider() == null ? "Unknown" : c.provider(), r.cost(), BigDecimal::add); }
