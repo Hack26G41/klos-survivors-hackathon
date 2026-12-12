@@ -1,10 +1,10 @@
 # Learning Hub on the Azure VM
 
-The [GitHub Actions workflow](../../.github/workflows/ci-cd.yml) tests the Java 21 backend, builds Angular and smoke-tests the complete Compose stack. Pushes to `main` and the current delivery branch `feat/improved-ai-assistant` publish private GHCR images. The `klx-azure` runner on `hack26-g4-vs02` deploys the tested revision by image digest. Pull request jobs run on GitHub-hosted runners.
+The [GitHub Actions workflow](../../.github/workflows/ci-cd.yml) tests the Java 21 backend, builds Angular and smoke-tests the complete Compose stack. Pushes to `main` and the current delivery branch `feat/improved-ai-assistant` bundle the tested Docker images into a private, immutable Actions artifact. The `klx-azure` runner on `hack26-g4-vs02` loads and deploys those images after checking the archive hash. Pull request jobs run on GitHub-hosted runners.
 
 ## Prepare the VM once
 
-1. Connect as the VM administrator through Azure Bastion. On Ubuntu x64 install Docker Engine and the Compose v2 plugin, version 2.24.4 or newer. Confirm that the dedicated runner account can execute `docker info` and that the VM can reach GitHub, GHCR and Docker Hub. [Docker for Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
+1. Connect as the VM administrator through Azure Bastion. On Ubuntu x64 install Docker Engine and the Compose v2 plugin, version 2.24.4 or newer. Confirm that the dedicated runner account can execute `docker info` and that the VM can reach GitHub and Docker Hub. [Docker for Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 2. As the runner account, run [init-config.sh](../../infrastructure/azure/init-config.sh) on the VM. It creates `~/klx-learning-hub/.env` with a fresh database password and signing secret. Set `OPENAI_API_KEY` in that private VM file to enable the same GPT-6.2 Sol integration.
 3. If migrating an existing local database, run the following from the project directory on the source machine and copy the resulting archive directly to the VM over SSH. For a VM reachable only through Bastion, open a native-client Bastion tunnel to its SSH port first. Verify the VM's SSH host key before the transfer. [Azure Bastion native client](https://learn.microsoft.com/azure/bastion/connect-native-client-windows)
 
@@ -18,7 +18,7 @@ The [GitHub Actions workflow](../../.github/workflows/ci-cd.yml) tests the Java 
 
 ## Verify the release
 
-The deployment checks the frontend, backend health, and Flyway migrations. PostgreSQL uses a named Docker volume. The frontend binds to `127.0.0.1:4200` on the VM, with backend and PostgreSQL on the Compose network. Use a private tunnel to reach the frontend. The workflow preserves the database volume on redeploy and tries the last healthy application images if a release fails its health checks.
+The deployment checks the frontend, backend health, and Flyway migrations. PostgreSQL uses a named Docker volume. The frontend binds to `127.0.0.1:4200` on the VM, with backend and PostgreSQL on the Compose network. Use a private tunnel to reach the frontend. The workflow preserves the database volume on redeploy and tries the last healthy application images if a release fails its health checks. The application image artifact expires after 30 days, so register the VM runner before then.
 
 For a tunnel opened to SSH on local port `22022`, forward the frontend from the VM before opening `http://127.0.0.1:4200` in a browser. Use another local port if the local Compose stack is already using 4200, and add that origin to `KLX_ALLOWED_ORIGINS` on the VM.
 

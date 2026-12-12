@@ -7,10 +7,11 @@ app_dir=${KLX_DEPLOY_DIR:-"$HOME/klx-learning-hub"}
 config="$app_dir/.env"
 seed="$app_dir/initial.dump"
 active_release="$app_dir/active-images"
-image_pattern='^ghcr\.io/[^[:space:]@]+@sha256:[a-f0-9]{64}$'
+backend_pattern='^klx-backend:sha-[a-f0-9]{40}$'
+frontend_pattern='^klx-frontend:sha-[a-f0-9]{40}$'
 
-if [[ ! "${KLX_BACKEND_IMAGE:-}" =~ $image_pattern || ! "${KLX_FRONTEND_IMAGE:-}" =~ $image_pattern ]]; then
-  printf >&2 'Expected the backend and frontend GHCR image digests.\n'
+if [[ ! "${KLX_BACKEND_IMAGE:-}" =~ $backend_pattern || ! "${KLX_FRONTEND_IMAGE:-}" =~ $frontend_pattern ]]; then
+  printf >&2 'Expected the backend and frontend commit-tagged images.\n'
   exit 1
 fi
 if [[ ! -r "$config" ]]; then
@@ -24,7 +25,8 @@ flock -w 120 9
 compose=(docker compose --project-name klx-learning-hub --env-file "$config"
   -f "$repo_root/compose.yaml" -f "$repo_root/compose.azure.yaml")
 "${compose[@]}" config --quiet
-"${compose[@]}" pull db backend frontend
+docker image inspect "$KLX_BACKEND_IMAGE" "$KLX_FRONTEND_IMAGE" >/dev/null
+"${compose[@]}" pull db
 "${compose[@]}" up -d --wait --wait-timeout 90 db
 
 tables=$("${compose[@]}" exec -T db psql -U klx -d klx -v ON_ERROR_STOP=1 -Atc \
@@ -46,7 +48,7 @@ activate() {
 if ! activate; then
   if [[ -r "$active_release" ]]; then
     mapfile -t previous < "$active_release"
-    if [[ "${previous[0]:-}" =~ $image_pattern && "${previous[1]:-}" =~ $image_pattern ]]; then
+    if [[ "${previous[0]:-}" =~ $backend_pattern && "${previous[1]:-}" =~ $frontend_pattern ]]; then
       printf >&2 'Release checks failed. Trying the last healthy application images.\n'
       export KLX_BACKEND_IMAGE="${previous[0]}" KLX_FRONTEND_IMAGE="${previous[1]}"
       activate || printf >&2 'The previous images did not pass health checks.\n'
