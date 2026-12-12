@@ -242,8 +242,18 @@ public class LearningController {
             jdbc.update("insert into training_assignment(id, employee_id, course_id, type, assigned_date, actor, origin) values (?,?,?,'VOLUNTARY',?,?, 'SELF')", id, c.employeeId(), b.courseId(), data.get().config.referenceDate(), c.id() + ":EMPLOYEE");
             audit.record(c, "ENROLLED", "course", b.courseId(), null, Map.of("enrolment", id));
             data.invalidate();
-            return Map.of("id", id, "courseId", b.courseId(), "type", "VOLUNTARY", "title", String.valueOf(course.title()));
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", id); out.put("courseId", b.courseId()); out.put("type", "VOLUNTARY"); out.put("title", String.valueOf(course.title()));
+            out.put("completedBefore", lastCompletion(data.get(), c.employeeId(), b.courseId()));   // enrolling again is allowed: a new attempt, the old completion stays
+            return out;
         }
+    }
+
+    /** The person's latest completion of a course up to the reference date, or null. */
+    public static java.time.LocalDate lastCompletion(Snapshot s, UUID emp, String courseId) {
+        java.time.LocalDate ref = s.config.referenceDate();
+        return s.activities.stream().filter(a -> emp.equals(a.employeeId()) && courseId.equals(a.courseId()) && a.completed() && a.completionDate() != null && !a.completionDate().isAfter(ref))
+                .map(Activity::completionDate).max(Comparator.naturalOrder()).orElse(null);
     }
 
     public static boolean isFree(Course course) { return course != null && course.cost() != null && course.cost().signum() == 0; }

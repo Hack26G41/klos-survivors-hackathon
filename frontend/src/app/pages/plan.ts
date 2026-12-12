@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Tx } from '../core/tx.pipe';
+import { label, tone } from '../core/status';
 import { I18n } from '../core/i18n.service';
 import { Act, idemKey } from '../core/act';
 import { Api } from '../core/api';
@@ -88,7 +89,8 @@ interface Cell { iso: string; day: number; inMonth: boolean; events: Ev[]; today
       </ui-panel>
       <ui-panel [heading]="'Deadlines in ' + monthLabel()">
         <ul class="list">
-          @for (e of monthEvents(); track e.id) { <li><time [attr.datetime]="e.date">{{ e.date | date: 'yyyy-MM-dd' }}</time> <span>{{ e.title }}</span> <ui-badge tone="neutral">{{ e.detail }}</ui-badge></li> }
+          @for (e of monthEvents(); track e.id) { <li><time [attr.datetime]="e.date">{{ e.date | date: 'yyyy-MM-dd' }}</time> <span>{{ e.title }}</span>
+            @if (statusOf(e.detail); as st) { <ui-badge [tone]="toneOf(st)">{{ labelOf(st) }}</ui-badge> } @else if (e.detail) { <span class="meta">{{ e.detail }}</span> }</li> }
           @empty { <li class="meta">{{ 'No deadlines this month.' | tx }}</li> }
         </ul>
       </ui-panel>
@@ -109,6 +111,9 @@ export class CalendarPage {
   protected readonly tx = inject(I18n).tx;
   private readonly api = inject(Api); private readonly acts = inject(Act); private readonly toast = inject(ToastService);
   protected readonly weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  /** "Status: AT_RISK" from the calendar feed is a status badge; any other detail is plain text. */
+  protected statusOf(detail: string | null | undefined): string | null { const m = /^Status:\s*([A-Z_]+)$/.exec(detail ?? ''); return m ? m[1] : null; }
+  protected toneOf = tone; protected labelOf = label;
   protected readonly q = new Query(() => this.api.get<Ev[]>('/calendar/events'));
   protected readonly sub = new Query(() => this.api.get<Row>('/calendar/subscription'));
   private readonly ref = signal(new Date());

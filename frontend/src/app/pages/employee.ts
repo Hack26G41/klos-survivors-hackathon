@@ -83,7 +83,7 @@ void [Bars, STATUS_COLOR];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="My training" subtitle="The courses you are enrolled in or assigned, then everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
-      <ui-panel heading="My courses" subheading="Enrolled and assigned courses. Progress appears once the learning platform reports it." [flush]="true">
+      <ui-panel heading="My courses" subheading="Enrolled and assigned courses. Progress appears once the learning platform reports it. Enrolling again in a course you completed starts a new attempt; the earlier completion still counts." [flush]="true">
         <app-grid [cols]="courseCols" [rows]="courseRows()" caption="My courses" [loading]="courses.loading()" [actionsTpl]="open" [page]="0" [size]="100" [total]="0"
           emptyText="You are not enrolled in any course yet." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" />
       </ui-panel>
@@ -104,11 +104,9 @@ export class MyTraining {
   protected readonly courses = new Query(() => this.api.get<Row[]>('/employees/me/courses'));
   protected readonly courseCols: GridCol[] = [
     { key: 'title', label: 'Course' }, { key: 'provider', label: 'Provider' }, { key: 'kind', label: 'Type', kind: 'badge' },
-    { key: 'state', label: 'Status', kind: 'badge' }, { key: 'targetDate', label: 'Target date', kind: 'date' },
+    { key: 'state', label: 'Status', kind: 'badge' }, { key: 'targetDate', label: 'Target date', kind: 'date' }, { key: 'completedBefore', label: 'Completed before', kind: 'date' },
   ];
-  private static readonly KIND: Record<string, string> = { VOLUNTARY: 'Enrolled', MANDATORY: 'Mandatory' };
-  private static readonly STATE: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', COMPLETED: 'Completed' };
-  protected readonly courseRows = computed<Row[]>(() => (this.courses.data() ?? []).map((r) => ({ ...r, kind: MyTraining.KIND[String(r['type'])] ?? r['type'], state: MyTraining.STATE[String(r['status'])] ?? r['status'] })));
+  protected readonly courseRows = computed<Row[]>(() => (this.courses.data() ?? []).map((r) => ({ ...r, kind: r['type'], state: r['status'] })));
 }
 
 @Component({
@@ -230,7 +228,7 @@ import { mapServerErrors, validateCertification } from '../core/validators';
 /* Learning paths and platform access (read-only). */
 @Component({
   selector: 'app-paths',
-  imports: [PageFrame, Panel, Badge, Progress],
+  imports: [Tx, PageFrame, Panel, Badge, Progress],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Learning paths" subtitle="Progress counts mandatory modules with completion evidence. A path with no mandatory modules shows no progress." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -244,7 +242,7 @@ import { mapServerErrors, validateCertification } from '../core/validators';
             @for (m of a['modules']; track m.moduleId) {
               <li><span>{{ m.sequence }}. {{ m.courseTitle || m.courseId }}</span>
                 @if (m.mandatory) { <ui-badge tone="brand">Mandatory</ui-badge> }
-                <ui-badge [tone]="m.complete ? 'success' : 'neutral'">{{ m.complete ? 'Complete' : 'Not complete' }}</ui-badge>
+                <ui-badge [tone]="m.complete ? 'success' : 'warning'">{{ (m.complete ? 'Complete' : 'Not complete') | tx }}</ui-badge>
                 @if (m.completionDate) { <small>{{ m.completionDate }}</small> }</li>
             }
           </ul>

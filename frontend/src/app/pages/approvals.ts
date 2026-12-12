@@ -148,6 +148,7 @@ interface Comment { id: string; author: string | null; role: string; body: strin
             <dt>{{ 'State' | tx }}</dt><dd><ui-badge [tone]="tone($any(r['state']))">{{ label($any(r['state'])) }}</ui-badge>
               @if (r['state'] === 'PENDING') { · {{ 'waiting for' | tx }} {{ label($any(r['currentStage'])) }}, {{ r['waitingDays'] }} {{ 'days' | tx }}
                 @if (r['escalated']) { <ui-badge tone="warning">{{ 'Escalated' | tx }}</ui-badge> } }</dd>
+            @if (r['managerStageSkipped']) { <dt></dt><dd class="muted">{{ 'No active manager on record, so the Manager stage is skipped and Training decides.' | tx }}</dd> }
             <dt>{{ 'Justification' | tx }}</dt><dd>{{ r['justification'] ?? '—' }}</dd><dt>{{ 'Cost centre' | tx }}</dt><dd>{{ r['costCenter'] ?? '—' }}</dd>
           </dl>
         </ui-panel>

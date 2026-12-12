@@ -102,7 +102,10 @@ public class WorkflowController {
                     rid, c.employeeId(), hasCourse ? b.courseId() : null, hasCert ? (certId != null ? certId : b.certificationId()) : null, s.config.referenceDate(), b.costEur(), b.durationHours(), b.justification().strip(), b.costCenter(), paid);
             audit.record(c, "REQUEST_SUBMITTED", "training_request", rid, null, Map.of("paid", paid, "costEur", b.costEur()));
             Emp e = s.emp(c.employeeId());
-            if (e != null && e.managerId() != null) {
+            if (!DataService.hasActiveManager(s, c.employeeId(), s.config.referenceDate())) {
+                // no manager to approve: the request waits for Training (see DataService), so Training is told
+                for (UUID u : usersWithRole("TRAINING")) if (!u.equals(c.employeeId())) notes.notify(u, "TRAINING", "APPROVAL_STEP", "Approval needed (no manager on record): " + (e == null ? "" : e.name()), "Request " + rid, "training_request", rid, "STEP:" + rid + ":TRAINING");
+            } else if (e != null && e.managerId() != null) {
                 notes.notify(e.managerId(), "MANAGER", "APPROVAL_STEP", "Approval needed: " + e.name(), "Request " + rid, "training_request", rid, "STEP:" + rid + ":MANAGER");
                 for (UUID dlg : delegations.activeDelegates(e.managerId())) notes.notify(dlg, "MANAGER", "APPROVAL_STEP", "Approval needed (delegated): " + e.name(), "Request " + rid, "training_request", rid, "STEP:" + rid + ":MANAGER:" + dlg);
             }

@@ -27,3 +27,5 @@ IFCAM synchronisation exceptions at the same date: 13 rows absent from HR (kept 
 - **Credentials:** demo passwords come from runtime configuration only.
 - **Skills:** the HR data has no skill matrix. Skills come from the position and seniority (Senior: all of the position's skills, Experienced: the first half, Junior: none) and from completed courses, shown separately. The map is in `career/framework.json`; 119 active people have a job title outside it.
 - **Train or hire:** defaults of 60% seniors, 80% of a position's skills to be ready for review and 10% juniors minimum; all three can be changed on the screen.
+- **Repeating a training:** enrolling again in a completed course starts a new attempt; the earlier completion still counts for compliance. Re-enrolment cycles that make a completion expire are optional in the design and not implemented.
+- **No manager on record:** a request from someone without an active manager skips the Manager stage and waits for Training.

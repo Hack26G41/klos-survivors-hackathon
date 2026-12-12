@@ -23,6 +23,12 @@ public class CatalogueController {
         c.require("EMPLOYEE", "MANAGER", "TRAINING");
         String needle = q == null ? null : q.toLowerCase();
         List<Map<String, Object>> rows = new ArrayList<>();
+        Map<String, java.time.LocalDate> mine = null;
+        if (c.is("EMPLOYEE")) {
+            var snap = data.get(); java.time.LocalDate ref = snap.config.referenceDate(); Map<String, java.time.LocalDate> m = new HashMap<>();
+            for (var a : snap.activities) if (c.employeeId().equals(a.employeeId()) && a.courseId() != null && a.completed() && a.completionDate() != null && !a.completionDate().isAfter(ref)) m.merge(a.courseId(), a.completionDate(), (p1, p2) -> p1.isAfter(p2) ? p1 : p2);
+            mine = m;
+        }
         for (Course x : data.get().courses.values()) {
             if (!c.is("TRAINING") && !x.active()) continue;                    // non-Training roles see the active public catalogue only
             if (active != null && x.active() != active) continue;
@@ -30,7 +36,9 @@ public class CatalogueController {
             if (category != null && !category.equalsIgnoreCase(x.category())) continue;
             if (free != null && (x.cost() != null && x.cost().signum() == 0) != free) continue;
             if (needle != null && !(String.valueOf(x.title()).toLowerCase().contains(needle) || x.courseId().toLowerCase().contains(needle))) continue;
-            rows.add(Views.course(x));
+            Map<String, Object> v = new LinkedHashMap<>(Views.course(x));
+            if (mine != null) v.put("completedOn", mine.get(x.courseId()));   // so "Enrol again" can say when
+            rows.add(v);
         }
         return Page.of(rows, page, size);
     }

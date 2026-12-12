@@ -779,7 +779,11 @@ public class AssistantService {
                 boolean free = com.klx.learninghub.api.LearningController.isFree(course);
                 pl.put("free", free);
                 if (free) out.put("button", "Enrol");
-                out.put("notes", List.of(free ? "This course is free: you are enrolled straight away, with no approval." : "This request costs " + cost.toPlainString() + " € and needs your manager, Training and Finance to approve it.", "Nothing is submitted until you confirm."));
+                java.time.LocalDate before = course == null ? null : com.klx.learninghub.api.LearningController.lastCompletion(data.get(), c.employeeId(), course.courseId());
+                if (before != null) out.put("completedBefore", before.toString());
+                List<String> ns = new ArrayList<>(List.of(free ? "This course is free: you are enrolled straight away, with no approval." : "This request costs " + cost.toPlainString() + " € and needs your manager, Training and Finance to approve it.", "Nothing is submitted until you confirm."));
+                if (before != null) ns.add(0, "You completed it on " + before + ". Enrolling again starts a new attempt; that completion still counts.");
+                out.put("notes", ns);
             }
             case "CHOOSE_COURSE" -> out.put("notes", List.of("Free courses are enrolled straight away, with no approval; paid ones need your manager, Training and Finance.", "Nothing is submitted until you choose a course and confirm."));
             case "REMIND_PEOPLE" -> {

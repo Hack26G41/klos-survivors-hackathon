@@ -34,6 +34,11 @@ Four features built on one shared map: **job position → seniority → skills �
 ## Also in this branch
 - **My training** lists enrolled and assigned courses at once (also shipped on `wip/assistant-phase1-fixes`).
 
+## Fixes after testing on Azure
+- **Status colours:** 21 kinds of badge had no colour (new tables passed words instead of status codes, and some codes had no colour). All status codes now have one, including approval stages, SLA, budget, audit and the workforce signals; the calendar shows a coloured status instead of "Status: AT_RISK". Checked on every page for every role: the only grey badge left is "Unknown" platform access, which means no data.
+- **Enrolling again in a completed course:** allowed, as the design keeps every legitimate attempt (FD 3.3) and counts all historical completions for compliance (FD 3.6). The catalogue says **Enrol again** with the completion date; My training lists the new attempt as not started, with the earlier completion beside it. A mandatory row and a voluntary new attempt at the same course are both listed. Compliance is unchanged.
+- **Requests from someone with no active manager** (the demo manager has none in the HR data) waited at the Manager stage where nobody could decide them. They now go to Training, which is notified; this also unblocks 8 seeded requests.
+
 ## Tests
 - `CareerServiceTest` (8): the framework loads, seniority implies skills, positions and skills are found in questions, the signal rule, assumptions validation, parser routing.
 - `scripts/career_check.py` (55 checks, fresh database): seniority counts per family and newcomers recomputed from the raw HR file with `scripts/golden.py`; plan, start and repeat; onboarding scope, idempotency and notification; draft, publish and reject; access for every role; assistant questions in English and French; compliance and KPIs unchanged.

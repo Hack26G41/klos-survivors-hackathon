@@ -18,6 +18,14 @@ public class DataService {
 
     public DataService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
+    /** True when the person reports to someone else who is active at the reference date: the Manager approval stage then has someone to decide it. */
+    public static boolean hasActiveManager(Snapshot s, UUID emp, LocalDate ref) {
+        Emp e = s.emp(emp);
+        if (e == null || e.managerId() == null || e.managerId().equals(emp)) return false;
+        Emp m = s.emp(e.managerId());
+        return m != null && m.active(ref);
+    }
+
     public void invalidate() { version.incrementAndGet(); cached = null; }
 
     public Snapshot get() {
@@ -95,6 +103,13 @@ public class DataService {
         jdbc.query("select path_id, name from learning_path order by path_id", rs -> { s.pathNames.put(rs.getString(1), rs.getString(2)); });
         jdbc.query("select * from learning_path_assignment order by assignment_id", rs -> { s.pathAssignments.add(new PathAssign(rs.getString("assignment_id"), (UUID) rs.getObject("employee_id"), rs.getString("path_id"), d(rs.getDate("assigned_date")), d(rs.getDate("target_date")))); });
         jdbc.query("select * from platform_access order by access_id", rs -> { s.access.add(new Access(rs.getString("access_id"), (UUID) rs.getObject("employee_id"), rs.getString("provider"), rs.getString("state"), d(rs.getDate("renewal_date")))); });
+        // Nobody can decide at the Manager stage when the requester has no active manager, so the request waits for Training instead of forever.
+        LocalDate refDay = s.config == null ? null : s.config.referenceDate();
+        if (refDay != null) for (var en : new ArrayList<>(s.requests.entrySet())) {
+            Request r = en.getValue();
+            if ("PENDING".equals(r.state()) && "MANAGER".equals(r.stage()) && !hasActiveManager(s, r.employeeId(), refDay))
+                en.setValue(new Request(r.id(), r.requestId(), r.employeeId(), r.courseId(), r.certificationId(), r.date(), r.cost(), r.hours(), r.justification(), r.costCenter(), r.state(), "TRAINING", r.paid(), r.version(), r.decisions()));
+        }
         return s;
     }
 }

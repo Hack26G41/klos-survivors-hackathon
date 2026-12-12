@@ -1084,5 +1084,17 @@
   "{family}: {need} more seniors needed and {promote} people are ready for a review.": "{family}: faltam {need} seniores e {promote} pessoas estão prontas para revisão.",
   "{family}: {share}% seniors, at or above target, but only {juniors} juniors: hire {hire} to build the next generation.": "{family}: {share}% de seniores, no alvo ou acima, mas só {juniors} juniores: recrutar {hire} para preparar a próxima geração.",
   "{family}: {share}% seniors and enough juniors: no hiring signal.": "{family}: {share}% de seniores e juniores suficientes: nenhum sinal de recrutamento.",
-  "Whole scope": "Todo o âmbito"
+  "Whole scope": "Todo o âmbito",
+  "Enrol again": "Inscrever-me de novo",
+  "You completed it on {date}. Enrolling again starts a new attempt; that completion still counts.": "Concluiu-o em {date}. Inscrever-se de novo inicia uma nova tentativa; essa conclusão continua a contar.",
+  "Enrolled again: a new attempt is listed under My courses in My training. Your completion of {date} still counts.": "Inscrito de novo: uma nova tentativa aparece em Os meus cursos, na página A minha formação. A sua conclusão de {date} continua a contar.",
+  "Completed before": "Concluído antes",
+  "Enrolled and assigned courses. Progress appears once the learning platform reports it. Enrolling again in a course you completed starts a new attempt; the earlier completion still counts.": "Cursos em que está inscrito ou atribuídos. O progresso aparece quando a plataforma o comunica. Inscrever-se de novo num curso concluído inicia uma nova tentativa; a conclusão anterior continua a contar.",
+  "You completed it on {0}. Enrolling again starts a new attempt; that completion still counts.": "Concluiu-o em {0}. Inscrever-se de novo inicia uma nova tentativa; essa conclusão continua a contar.",
+  "Complete": "Concluído",
+  "Not complete": "Não concluído",
+  "Voluntary": "Voluntário",
+  "OK": "OK",
+  "Accepted": "Aceite",
+  "No active manager on record, so the Manager stage is skipped and Training decides.": "Não há gestor ativo registado: a etapa Gestor é saltada e a Formação decide."
 }

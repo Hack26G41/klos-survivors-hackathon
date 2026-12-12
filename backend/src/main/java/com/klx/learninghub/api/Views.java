@@ -57,6 +57,7 @@ public final class Views {
         List<Map<String, Object>> ds = new ArrayList<>();
         for (Decision d : r.decisions()) ds.add(Map.of("sequence", d.sequence(), "role", d.role(), "decision", d.decision(), "date", String.valueOf(d.date())));
         m.put("decisions", ds);
+        m.put("managerStageSkipped", "PENDING".equals(r.state()) && "TRAINING".equals(r.stage()) && r.decisions().stream().noneMatch(d -> "MANAGER".equals(d.role())));
         return m;
     }
 

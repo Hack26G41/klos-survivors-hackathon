@@ -117,7 +117,7 @@ export class CareerPath {
   protected readonly cols: GridCol[] = [
     { key: 'title', label: 'Course' }, { key: 'skillList', label: 'Skill' }, { key: 'provider', label: 'Provider' }, { key: 'durationHours', label: 'Hours', kind: 'num', align: 'end' }, { key: 'state', label: 'Status', kind: 'badge' },
   ];
-  protected readonly courseRows = computed<Row[]>(() => ((this.plan.data()?.['courses'] ?? []) as Row[]).map((c) => ({ ...c, skillList: (c['skills'] as string[]).join(', '), state: c['enrolled'] ? 'Enrolled' : c['free'] ? 'Free' : 'Needs a request' })));
+  protected readonly courseRows = computed<Row[]>(() => ((this.plan.data()?.['courses'] ?? []) as Row[]).map((c) => ({ ...c, skillList: (c['skills'] as string[]).join(', '), state: c['enrolled'] ? 'ENROLLED' : c['free'] ? 'FREE' : 'NEEDS_A_REQUEST' })));
   protected state(s: string) { return STATE[s] ?? STATE['MISSING']; }
   protected names(l: { name: string }[]): string { return l.map((x) => x.name).join(', '); }
   protected skillsLine(p: Record<string, any>): string {
@@ -231,7 +231,7 @@ export class SkillsWorkforce {
     { key: 'name', label: 'Skill' }, { key: 'peopleNeeding', label: 'People needing it', kind: 'num', align: 'end' }, { key: 'cov', label: 'Have it', align: 'end' },
     { key: 'throughTraining', label: 'From training', kind: 'num', align: 'end' }, { key: 'courses', label: 'Courses', kind: 'num', align: 'end' }, { key: 'where', label: 'Positions' },
   ];
-  protected readonly posRows = computed<Row[]>(() => ((this.q.data()?.['positions'] ?? []) as Row[]).map((p) => ({ ...p, mix: `${p['junior']} / ${p['experienced']} / ${p['senior']}`, share: `${p['seniorShare']}%`, signal: ACTION[String(p['action'])]?.label ?? p['action'] })));
+  protected readonly posRows = computed<Row[]>(() => ((this.q.data()?.['positions'] ?? []) as Row[]).map((p) => ({ ...p, mix: `${p['junior']} / ${p['experienced']} / ${p['senior']}`, share: `${p['seniorShare']}%`, signal: p['action'] })));
   protected readonly skillRows = computed<Row[]>(() => ((this.q.data()?.['skills'] ?? []) as Row[]).map((k) => ({ ...k, cov: `${k['coverage']}%`, where: (k['positions'] as string[]).join(', '), name: k['noCourse'] ? `${k['name']} — no course` : k['name'] })));
   protected act(a: string) { return ACTION[a] ?? ACTION['BALANCED']; }
   private readonly i18n = inject(I18n);
@@ -272,8 +272,8 @@ export class SkillsWorkforce {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Onboarding" subtitle="People who joined recently get a KLx onboarding path: the company basics, then starter courses for their position." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
+      <div actions>@if (q.data(); as o) { <button ui-button variant="primary" [disabled]="!o['notAssigned']" [loading]="busy()" (click)="assign([])">{{ 'Assign onboarding to {n} newcomer(s)' | tx: { n: o['notAssigned'] } }}</button> }</div>
       @if (q.data(); as o) {
-        <div actions><button ui-button variant="primary" [disabled]="!o['notAssigned']" [loading]="busy()" (click)="assign([])">{{ 'Assign onboarding to {n} newcomer(s)' | tx: { n: o['notAssigned'] } }}</button></div>
         <app-kpi-grid>
           <app-kpi label="Joined recently" [value]="o['total']" [caption]="'last ' + o['windowDays'] + ' days'" />
           <app-kpi label="Without onboarding" [value]="o['notAssigned']" />
@@ -304,10 +304,10 @@ export class Onboarding {
   protected readonly templates = new Query(() => this.api.get<{ pathId: string; name: string; modules: { courseId: string; title: string; why: string; mandatory: boolean }[] }[]>('/onboarding/paths'));
   protected readonly cols: GridCol[] = [
     { key: 'name', label: 'Person' }, { key: 'jobTitle', label: 'Job title' }, { key: 'startDate', label: 'Started', kind: 'date' },
-    { key: 'pathName', label: 'Onboarding path' }, { key: 'state', label: 'Status', kind: 'badge' }, { key: 'targetDate', label: 'Target date', kind: 'date' },
+    { key: 'pathName', label: 'Onboarding path' }, { key: 'state', label: 'Status', kind: 'badge' }, { key: 'done', label: 'Progress', align: 'end' }, { key: 'targetDate', label: 'Target date', kind: 'date' },
   ];
   protected readonly rows = computed<Row[]>(() => ((this.q.data()?.['newcomers'] ?? []) as Row[]).slice(this.page() * 25, this.page() * 25 + 25)
-    .map((r) => ({ ...r, state: r['assigned'] ? (r['progress'] == null ? 'Assigned' : `${r['progress']}% done`) : 'Not assigned' })));
+    .map((r) => ({ ...r, state: !r['assigned'] ? 'NOT_ASSIGNED' : r['progress'] === 100 ? 'COMPLETED' : 'ASSIGNED', done: r['progress'] == null ? '—' : `${r['progress']}%` })));
   protected assign(ids: string[]): void {
     this.busy.set(true);
     this.acts.run(this.api.post<{ assigned: number }>('/onboarding/assign', { employeeIds: ids }, idemKey()), 'Onboarding assigned', () => { this.busy.set(false); this.tick.update((n) => n + 1); }, () => this.busy.set(false));

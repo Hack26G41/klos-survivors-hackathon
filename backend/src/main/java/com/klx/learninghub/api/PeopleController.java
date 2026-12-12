@@ -70,16 +70,27 @@ public class PeopleController {
         c.require("EMPLOYEE");
         Snapshot s = data.get(); java.time.LocalDate ref = s.config.referenceDate();
         List<Map<String, Object>> rows = new ArrayList<>(); Set<String> seen = new HashSet<>();
-        for (Assignment a : s.assignments) {
-            if (!c.employeeId().equals(a.employeeId()) || !"ACTIVE".equals(a.state()) || "RECOMMENDED".equals(a.type()) || !seen.add(a.courseId())) continue;
+        // one row per course and kind: a mandatory obligation and a voluntary new attempt at the same course are both shown
+        List<Assignment> latestFirst = s.assignments.stream().filter(a -> c.employeeId().equals(a.employeeId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type()))
+                .sorted(Comparator.comparing(Assignment::assigned, Comparator.nullsFirst(Comparator.naturalOrder())).reversed()).toList();
+        for (Assignment a : latestFirst) {
+            if (!seen.add(a.courseId() + "|" + a.type())) continue;
             Course co = s.courses.get(a.courseId());
-            List<Activity> acts = s.activities.stream().filter(x -> c.employeeId().equals(x.employeeId()) && a.courseId().equals(x.courseId())).toList();
+            List<Activity> all = s.activities.stream().filter(x -> c.employeeId().equals(x.employeeId()) && a.courseId().equals(x.courseId())).toList();
+            java.time.LocalDate since = a.assigned();
+            // A voluntary enrolment is a new attempt: only activity from its date counts, an earlier completion stays as history.
+            // A mandatory obligation counts every completion up to the reference date, as compliance does (FD 3.6).
+            boolean attempt = "VOLUNTARY".equals(a.type()) && since != null;
+            java.util.function.Predicate<Activity> inAttempt = x -> !attempt || (x.completed() ? x.completionDate() != null && !x.completionDate().isBefore(since)
+                    : (x.activityDate() != null && !x.activityDate().isBefore(since)));
+            List<Activity> acts = all.stream().filter(inAttempt).toList();
             boolean done = acts.stream().anyMatch(x -> x.completed() && (x.completionDate() == null || !x.completionDate().isAfter(ref)));
             java.math.BigDecimal progress = acts.stream().map(Activity::progress).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+            java.time.LocalDate earlier = !attempt ? null : all.stream().filter(x -> x.completed() && x.completionDate() != null && x.completionDate().isBefore(since)).map(Activity::completionDate).max(Comparator.naturalOrder()).orElse(null);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("courseId", a.courseId()); m.put("title", co == null ? a.courseId() : co.title()); m.put("provider", co == null ? null : co.provider()); m.put("url", co == null ? null : co.url());
             m.put("type", a.type()); m.put("assignedDate", a.assigned()); m.put("targetDate", a.target());
-            m.put("status", done ? "COMPLETED" : acts.isEmpty() ? "NOT_STARTED" : "IN_PROGRESS"); m.put("progress", progress);
+            m.put("status", done ? "COMPLETED" : acts.isEmpty() ? "NOT_STARTED" : "IN_PROGRESS"); m.put("progress", progress); m.put("completedBefore", earlier);
             rows.add(m);
         }
         rows.sort(Comparator.comparing((Map<String, Object> m) -> "COMPLETED".equals(m.get("status"))).thenComparing(m -> String.valueOf(m.get("assignedDate")), Comparator.reverseOrder()));

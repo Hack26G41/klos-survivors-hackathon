@@ -1084,5 +1084,17 @@
   "{family}: {need} more seniors needed and {promote} people are ready for a review.": "{family} : {need} seniors de plus nécessaires et {promote} personnes sont prêtes pour une revue.",
   "{family}: {share}% seniors, at or above target, but only {juniors} juniors: hire {hire} to build the next generation.": "{family} : {share} % de seniors, au niveau de la cible ou au-dessus, mais seulement {juniors} juniors : recruter {hire} pour préparer la relève.",
   "{family}: {share}% seniors and enough juniors: no hiring signal.": "{family} : {share} % de seniors et assez de juniors : aucun signal de recrutement.",
-  "Whole scope": "Tout le périmètre"
+  "Whole scope": "Tout le périmètre",
+  "Enrol again": "S'inscrire à nouveau",
+  "You completed it on {date}. Enrolling again starts a new attempt; that completion still counts.": "Vous l'avez terminé le {date}. Vous réinscrire ouvre une nouvelle tentative ; cet achèvement reste valable.",
+  "Enrolled again: a new attempt is listed under My courses in My training. Your completion of {date} still counts.": "Réinscrit : une nouvelle tentative figure dans Mes cours, sur la page Ma formation. Votre achèvement du {date} reste valable.",
+  "Completed before": "Terminé auparavant",
+  "Enrolled and assigned courses. Progress appears once the learning platform reports it. Enrolling again in a course you completed starts a new attempt; the earlier completion still counts.": "Cours auxquels vous êtes inscrit ou affecté. La progression apparaît dès que la plateforme la transmet. Vous réinscrire à un cours terminé ouvre une nouvelle tentative ; l'achèvement précédent reste valable.",
+  "You completed it on {0}. Enrolling again starts a new attempt; that completion still counts.": "Vous l'avez terminé le {0}. Vous réinscrire ouvre une nouvelle tentative ; cet achèvement reste valable.",
+  "Complete": "Terminé",
+  "Not complete": "Non terminé",
+  "Voluntary": "Volontaire",
+  "OK": "OK",
+  "Accepted": "Accepté",
+  "No active manager on record, so the Manager stage is skipped and Training decides.": "Aucun manager actif n'est enregistré : l'étape Manager est sautée et la Formation décide."
 }

@@ -1,4 +1,5 @@
 import { Tx } from '../core/tx.pipe';
+import { I18n } from '../core/i18n.service';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Act, idemKey } from '../core/act';
 import { mapServerErrors, validateCourse } from '../core/validators';
@@ -44,7 +45,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
     <ng-template #act let-r>
       <div class="row">
         @if (isEmployee()) {
-          @if (r['free']) { <button ui-button size="sm" variant="primary" [disabled]="!orderable(r)" [attr.title]="orderable(r) ? null : 'This offer is suspended'" (click)="enrol(r)">{{ 'Enrol' | tx }}</button> }
+          @if (r['free']) { <button ui-button size="sm" variant="primary" [disabled]="!orderable(r)" [attr.title]="!orderable(r) ? 'This offer is suspended' : r['completedOn'] ? tx('You completed it on {date}. Enrolling again starts a new attempt; that completion still counts.', { date: r['completedOn'] }) : null" (click)="enrol(r)">{{ (r['completedOn'] ? 'Enrol again' : 'Enrol') | tx }}</button> }
           <button ui-button size="sm" [variant]="r['free'] ? 'ghost' : 'primary'" [disabled]="!orderable(r)" [attr.title]="!orderable(r) ? 'This offer is suspended' : r['free'] ? 'Only when there is a cost to approve, such as an exam or an external session' : null" (click)="request(r)">{{ (r['free'] ? 'Request with a cost' : 'Request') | tx }}</button>
         }
         @if (isTraining()) {
@@ -115,7 +116,12 @@ export class Catalogue {
   protected readonly editOpen = signal(false); protected readonly editing = signal<string | null>(null); protected readonly fe = signal<Record<string, string>>({});
   protected readonly f = { title: signal(''), provider: signal('Supplementary'), providerContentId: signal(''), category: signal(''), durationHours: signal(''), costEur: signal('0'), url: signal(''), description: signal('') };
 
-  protected enrol(r: Row): void { this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), 'Enrolled — it is listed under My courses in My training'); }
+  protected readonly tx = inject(I18n).tx;
+  protected enrol(r: Row): void {
+    const ok = r['completedOn'] ? this.tx('Enrolled again: a new attempt is listed under My courses in My training. Your completion of {date} still counts.', { date: String(r['completedOn']) })
+      : 'Enrolled — it is listed under My courses in My training';
+    this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), ok);
+  }
   protected request(r: Row): void { this.sel.set(r); this.reqOpen.set(true); }
   protected edit(r: Row | null): void {
     this.editing.set(r ? String(r['id']) : null); this.editVersion = Number(r?.['version'] ?? 1); this.fe.set({}); this.attempted.set(false);
