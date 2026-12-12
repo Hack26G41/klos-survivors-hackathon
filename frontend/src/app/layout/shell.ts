@@ -117,7 +117,7 @@ const NAV: Record<Role, [string, string, IconName][]> = {
     .menu-btn { display: none; }
     .top-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
     .bell { position: relative; }
-    .bell-count { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+    .bell-count { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: var(--on-danger, #fff); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
     .drop { position: absolute; right: clamp(12px, 3vw, 32px); top: calc(var(--topbar-h) - 6px); width: min(380px, 92vw); max-height: 70vh; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); }
     .drop header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
     .drop footer { padding: 12px 16px; }
@@ -150,7 +150,13 @@ export class Shell {
   protected readonly pages = computed(() => this.nav().map((n) => ({ label: n.label, link: n.path })));
   /** Ctrl/Cmd+K opens the global search from anywhere; the browser's own shortcut for it is suppressed. */
   protected onKey(e: KeyboardEvent): void {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); this.searchOpen.set(true); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      // On the Assistant page the same shortcut focuses the composer (the global search stays one click away in the top bar).
+      const composer = document.querySelector<HTMLElement>('[data-assistant-composer]');
+      if (composer) { composer.focus(); return; }
+      this.searchOpen.set(true);
+    }
   }
   protected readonly notices = signal<Notice[]>([]);
   protected readonly unread = computed(() => this.notices().filter((n) => !n.readAt).length);

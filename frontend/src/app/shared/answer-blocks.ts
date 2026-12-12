@@ -1,0 +1,176 @@
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Api, toProblem } from '../core/api';
+import { ActionRef, Block } from '../core/assistant';
+import { label, tone } from '../core/status';
+import { Tx } from '../core/tx.pipe';
+import { humanizeCode } from '../core/validators';
+import { Badge, Button, Icon } from '../ui';
+
+/** Rich answer blocks (stat tiles, tables, date pills, chips). Every value comes from the same tool result the screen uses. */
+@Component({
+  selector: 'app-answer-blocks',
+  imports: [Tx, RouterLink, Badge, Icon],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @for (b of blocks(); track $index) {
+      @switch (b.type) {
+        @case ('stats') {
+          <ul class="tiles" [attr.aria-label]="'Key figures' | tx">
+            @for (t of $any(b).tiles; track t.label) {
+              <li class="tile"><span class="v">{{ t.value }}</span><span class="l">{{ t.label | tx }}</span></li>
+            }
+          </ul>
+        }
+        @case ('table') {
+          <div class="tbl">
+            <p class="cap"><strong>{{ $any(b).title | tx }}</strong>
+              @if ($any(b).total > $any(b).rows.length) { <span class="muted"> · {{ 'Showing {n} of {total}' | tx: { n: $any(b).rows.length, total: $any(b).total } }}</span> }</p>
+            <div class="scroll" tabindex="0" role="region" [attr.aria-label]="$any(b).title">
+              <table>
+                <thead><tr>@for (c of $any(b).columns; track c.key) { <th scope="col" [class.num]="c.kind === 'number'">{{ c.label | tx }}</th> }</tr></thead>
+                <tbody>
+                  @for (r of $any(b).rows; track $index) {
+                    <tr>@for (c of $any(b).columns; track c.key) {
+                      <td [class.num]="c.kind === 'number'">
+                        @switch (c.kind) {
+                          @case ('status') { <ui-badge [tone]="tone(r[c.key])">{{ label(r[c.key]) | tx }}</ui-badge> }
+                          @case ('date') { @if (r[c.key]) { <span class="pill"><ui-icon name="calendar" [size]="12" />{{ r[c.key] }}</span> } @else { <span class="muted">—</span> } }
+                          @default { {{ r[c.key] ?? '—' }} }
+                        }
+                      </td>
+                    }</tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if ($any(b).link) { <a class="open" [routerLink]="path($any(b).link.route)" [queryParams]="query($any(b).link.route)">{{ $any(b).link.label | tx }} <ui-icon name="arrowRight" [size]="14" /></a> }
+          </div>
+        }
+        @case ('pills') {
+          <ul class="pills">
+            @for (p of $any(b).items; track p.label) {
+              <li class="pillbig"><ui-icon name="calendar" [size]="16" /><span class="d">{{ p.date }}</span><span>{{ p.label }}</span>
+                @if (p.status) { <ui-badge [tone]="tone(p.status)">{{ label(p.status) | tx }}</ui-badge> }</li>
+            }
+          </ul>
+        }
+        @case ('chips') {
+          <p class="cap"><strong>{{ $any(b).title | tx }}</strong></p>
+          <ul class="chips">@for (i of $any(b).items; track i) { <li class="chip">{{ i }}</li> }</ul>
+        }
+      }
+    }
+  `,
+  styles: `
+    :host { display: block; }
+    .tiles { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; }
+    .tile { display: flex; flex-direction: column; min-width: 96px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, var(--surface)); }
+    .tile .v { font-family: var(--font-display, inherit); font-size: 22px; font-weight: 700; line-height: 1.1; } .tile .l { font-size: 12px; color: var(--ink-3); }
+    .tbl { margin-top: 10px; } .cap { font-size: 13px; margin: 0 0 6px; } .muted { color: var(--ink-3); }
+    .scroll { overflow: auto; border: 1px solid var(--line); border-radius: 10px; max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { font-weight: 600; color: var(--ink-3); white-space: nowrap; } tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); font-size: 12px; white-space: nowrap; }
+    .open { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 13px; color: var(--brand-text); }
+    .pills { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+    .pillbig { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); }
+    .pillbig .d { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .chips { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px; } .chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; }
+  `,
+})
+export class AnswerBlocks {
+  readonly blocks = input.required<Block[]>();
+  protected readonly tone = tone;
+  protected readonly label = label;
+  protected path(route: string): string { return route.split('?')[0]; }
+  protected query(route: string): Record<string, string> { const q = route.split('?')[1]; return q ? Object.fromEntries(new URLSearchParams(q)) : {}; }
+}
+
+interface Preview { payload: Record<string, any>; notes?: string[]; preview?: { count: number; willSkip: number; recipients: { name: string; overdue: number }[] } }
+
+/** A proposed action. Nothing is written until Confirm; the server runs the same validation, permissions and audit as the normal screens. */
+@Component({
+  selector: 'app-action-card',
+  imports: [Tx, Button, Icon, Badge],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="card" [attr.aria-label]="'Proposed action' | tx">
+      <div class="head"><ui-icon name="zap" [size]="16" /><strong>{{ action().title }}</strong>
+        <ui-badge [tone]="state() === 'CONFIRMED' ? 'success' : state() === 'FAILED' ? 'danger' : 'neutral'">{{ stateLabel() | tx }}</ui-badge></div>
+      @if (state() === 'PROPOSED') {
+        <p class="muted">{{ 'I will not change anything until you confirm.' | tx }}</p>
+        @if (pv(); as p) {
+          @if (action().kind === 'REQUEST_COURSE') {
+            <dl class="kv"><dt>{{ 'Course' | tx }}</dt><dd>{{ p.payload['title'] }}</dd><dt>{{ 'Cost (€)' | tx }}</dt><dd>{{ p.payload['costEur'] }}</dd><dt>{{ 'Duration (hours)' | tx }}</dt><dd>{{ p.payload['durationHours'] }}</dd></dl>
+            <label class="lbl" [for]="'j' + action().id">{{ 'Justification' | tx }}</label>
+            <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
+          }
+          @if (p.preview; as r) {
+            <p><strong>{{ '{n} people will be reminded' | tx: { n: r.count - r.willSkip } }}</strong>
+              @if (r.willSkip) { · {{ '{n} will be skipped (already reminded).' | tx: { n: r.willSkip } }} }</p>
+            <ul class="names">@for (x of r.recipients.slice(0, 8); track $index) { <li>{{ x.name }} <span class="muted">({{ x.overdue }})</span></li> }</ul>
+          }
+          @for (n of p.notes ?? []; track n) { <p class="muted">{{ n | tx }}</p> }
+        }
+        @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
+        <div class="row">
+          @if (!pv() && action().kind !== 'OPEN_VIEW') { <button ui-button size="sm" variant="soft" type="button" [disabled]="busy()" (click)="load()">{{ 'Preview' | tx }}</button> }
+          <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || (!pv() && action().kind !== 'OPEN_VIEW')" (click)="confirm()">{{ (action().kind === 'OPEN_VIEW' ? 'Open' : 'Confirm') | tx }}</button>
+          <button ui-button size="sm" variant="ghost" type="button" [disabled]="busy()" (click)="dismiss()">{{ 'Dismiss' | tx }}</button>
+        </div>
+      } @else if (state() === 'CONFIRMED') {
+        <p>@if (result()['requestId']) { {{ 'Request {id} was submitted to your manager.' | tx: { id: result()['requestId'] } }} }
+          @else if (result()['sent'] !== undefined) { {{ '{sent} reminders sent, {skipped} skipped.' | tx: { sent: result()['sent'], skipped: result()['skipped'] } }} }
+          @else { {{ 'Done.' | tx }} }</p>
+      } @else if (state() === 'FAILED') { <p class="err">{{ error() || ('This action could not be completed.' | tx) }}</p> }
+    </section>
+  `,
+  styles: `
+    .card { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--brand); border-radius: 12px; background: var(--surface); }
+    .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .muted { color: var(--ink-3); font-size: 13px; margin: 4px 0; }
+    .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .err { color: var(--danger-text, var(--danger)); font-size: 13px; }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0; font-size: 13px; } .kv dt { color: var(--ink-3); } .kv dd { margin: 0; }
+    .lbl { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; } .ta { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; }
+    .names { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+  `,
+})
+export class ActionCard {
+  private readonly api = inject(Api); private readonly router = inject(Router);
+  readonly action = input.required<ActionRef>();
+  readonly changed = output<ActionRef>();
+  protected readonly pv = signal<Preview | null>(null);
+  protected readonly just = signal('');
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+  protected readonly local = signal<Partial<ActionRef>>({});
+  protected state = () => (this.local().status ?? this.action().status);
+  protected result = (): Record<string, any> => (this.local().result ?? this.action().result ?? {}) as Record<string, any>;
+  protected stateLabel = () => ({ PROPOSED: 'Waiting for you', CONFIRMED: 'Done', DISMISSED: 'Dismissed', FAILED: 'Failed' })[this.state()];
+
+  protected load(): void {
+    this.busy.set(true); this.error.set('');
+    this.api.get<Preview>(`/assistant/actions/${this.action().id}`).subscribe({
+      next: (p) => { this.pv.set(p); this.just.set(String(p.payload['justification'] ?? '')); this.busy.set(false); },
+      error: (e) => { this.error.set(humanizeCode(toProblem(e).code, toProblem(e).detail)); this.busy.set(false); },
+    });
+  }
+  protected confirm(): void {
+    this.busy.set(true); this.error.set('');
+    this.api.post<{ status: ActionRef['status']; result: Record<string, unknown> }>(`/assistant/actions/${this.action().id}/confirm`, this.action().kind === 'REQUEST_COURSE' ? { justification: this.just() } : {}).subscribe({
+      next: (r) => {
+        this.local.set({ status: 'CONFIRMED', result: r.result }); this.busy.set(false); this.changed.emit({ ...this.action(), status: 'CONFIRMED', result: r.result });
+        if (this.action().kind === 'OPEN_VIEW' && typeof r.result['route'] === 'string') this.router.navigateByUrl(r.result['route']);
+      },
+      error: (e) => { const p = toProblem(e); this.error.set(humanizeCode(p.code, p.detail)); this.local.set({ status: p.status === 409 ? 'FAILED' : 'PROPOSED' }); this.busy.set(false); },
+    });
+  }
+  protected dismiss(): void {
+    this.busy.set(true);
+    this.api.post(`/assistant/actions/${this.action().id}/dismiss`).subscribe({
+      next: () => { this.local.set({ status: 'DISMISSED' }); this.busy.set(false); this.changed.emit({ ...this.action(), status: 'DISMISSED' }); },
+      error: (e) => { this.error.set(humanizeCode(toProblem(e).code, toProblem(e).detail)); this.busy.set(false); },
+    });
+  }
+}

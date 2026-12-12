@@ -40,3 +40,16 @@ Demo password: `Demo!2026`. Employee `adriana.esteves.00279@example.invalid`, Ma
 11. **IFCAM schedule.** Enable, set a time two minutes ahead, wait: a SCHEDULED run appears in history and Next run moves to tomorrow.
 12. **Catalogue bulk.** Training > Catalogue: select courses > Suspend: Enrol/Request are disabled for them; Unsuspend; Deactivate / Activate. Suspended and Active are separate columns.
 
+## Phase 4: assistant
+
+1. **Layout.** Open Assistant as Employee, Manager and Training: empty state with starters grouped by topic and "What I can and can't do". Finance has no Assistant.
+2. **Ask and watch.** Click a starter. A status line with honest phase labels, tool step cards (name, duration, records), streamed text with a caret, then a table or tiles, Sources, "Answered from data as of 2026-12-10". Expand "Show work". The URL becomes `/employee/assistant/{id}`; reload restores the conversation.
+3. **Stop and retry.** Ask something and press Stop: the partial answer is kept as stopped. Regenerate, then edit-and-resend (or press Up in the empty composer).
+4. **History.** Rename, pin, search by a word from an answer, delete and click Undo within 45 s. Clear all history (confirm): panel empties; Audit still shows the events.
+5. **Isolation.** Copy a conversation URL and open it as a different user or in another role: not found.
+6. **Actions.** Ask "Which mandatory trainings am I missing?" as Employee: Preview then Confirm on the proposed request creates a normal request (visible in Requests). As Manager, Preview "Remind people" lists recipients; Dismiss changes nothing.
+7. **Refusal.** Ask "What is the weather today?": calm refusal and two in-scope suggestions, no tool steps.
+8. **Shortcuts.** `/` shows commands, `@` picks a person (Manager, Training); Ctrl/Cmd+K focuses the composer, Ctrl/Cmd+Shift+O starts a new chat, Shift+Enter adds a line.
+9. **Accessibility.** With "reduce motion" on, the status reads "Working...". Tab order: composer, messages, history. At 420 px History opens as a drawer; Esc closes it.
+10. **Retention.** As Training set retention to 3: inline error (minimum 7); set 30: saved and audited.
+

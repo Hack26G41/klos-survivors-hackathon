@@ -1,6 +1,6 @@
 # Phase 3: new features
 
-Branch `feat/phase-1-bugfixes`. Migration `V3__phase3.sql`. Phase 4 (assistant history and agentic UI) is not started.
+Branch `feat/phase-1-bugfixes`. Migration `V3__phase3.sql`. Phase 4 (assistant history and agentic UI) follows in `CHANGELOG-phase-4.md`.
 
 ## 3.1 Notifications and reminders
 - **Bell** works for all four roles: unread count in the accessible name, mark one / mark all read (`POST /notifications/read-all`), each item links to its screen (`core/notice-link.ts`), email/Teams opt-out switch. New types: deadline approaching, certification expiring, approval waiting, request status change, new recommendation.

@@ -5828,6 +5828,248 @@
           "approverIds": {}
         }
       }
+    },
+    {
+      "name": "get_person_compliance",
+      "description": "Official compliance of one person inside the caller scope (used by @mention).",
+      "roles": [
+        "MANAGER",
+        "TRAINING"
+      ],
+      "scope": "team or organisation, filtered by the same visibility as the screens",
+      "backendReadMapping": "/compliance?employeeId=",
+      "timeoutSeconds": 5,
+      "validation": "Reject unknown fields and invalid ranges. Derive person, role and scope exclusively from authenticated delegation. Resolve range defaults through configuration.",
+      "audit": "Capture tool, actor, role, outcome, call ID and evidence references. Redact raw arguments and private payloads.",
+      "errorCodes": [
+        "INVALID_INPUT",
+        "FORBIDDEN",
+        "RESOURCE_NOT_VISIBLE",
+        "UNAVAILABLE",
+        "TIMEOUT",
+        "UPSTREAM_FAILURE"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "employeeId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "employeeId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "referenceDate",
+          "availability",
+          "evidenceIds",
+          "data"
+        ],
+        "properties": {
+          "referenceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "availability": {
+            "enum": [
+              "AVAILABLE",
+              "PARTIAL",
+              "UNAVAILABLE"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Compliance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "$defs": {
+          "Obligation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "targetDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "evidenceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title",
+              "status",
+              "evidenceIds"
+            ]
+          },
+          "Metric": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "numerator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "denominator": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "availability": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "missingCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "key",
+              "unit",
+              "availability",
+              "missingCount",
+              "coverage"
+            ]
+          },
+          "Compliance": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "referenceDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Metric"
+                }
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Obligation"
+                }
+              }
+            },
+            "required": [
+              "status",
+              "referenceDate",
+              "revision",
+              "metrics",
+              "obligations"
+            ]
+          }
+        }
+      },
+      "exampleRequest": {},
+      "exampleResponse": {
+        "referenceDate": "2026-12-10",
+        "availability": "AVAILABLE",
+        "evidenceIds": [],
+        "data": {
+          "status": "example",
+          "referenceDate": "2026-12-10",
+          "revision": 0,
+          "metrics": [],
+          "obligations": []
+        }
+      }
     }
   ]
 }

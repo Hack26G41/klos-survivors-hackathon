@@ -106,6 +106,16 @@ public class ToolGateway {
             List<String> parts = l.stream().limit(5).map(o -> o.get("employeeName") + ": \"" + o.get("title") + "\" due " + o.get("deadline")).toList();
             return ok(x, l, l.isEmpty() ? "Your team has no upcoming deadlines." : "Your team has " + Text.plural(l.size(), "upcoming deadline", "upcoming deadlines") + ": " + String.join("; ", parts) + (Text.more(l.size(), parts.size()).isEmpty() ? "." : "; " + Text.more(l.size(), parts.size()).strip() + "."), ev);
         });
+        reg("get_person_compliance", "Official compliance of one in-scope person.", List.of("MANAGER", "TRAINING"), x -> {
+            UUID id; try { id = UUID.fromString(String.valueOf(x.str("employeeId"))); } catch (Exception e) { throw ApiException.bad("INVALID_INPUT", "employeeId is required"); }
+            if (!x.vis().contains(id)) throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "RESOURCE_NOT_VISIBLE", "Person not visible");
+            EmpStatus st = x.cr().byEmployee().get(id); List<String> ev = new ArrayList<>(); ev.add("employee:" + id);
+            var l = x.cr().byEmployeeObl().getOrDefault(id, List.of()).stream().filter(o -> !"COMPLETED".equals(o.trainingStatus())).sorted(BY_DEADLINE).limit(x.limit()).map(o -> { ev.add("obligation:" + id + ":" + o.key()); return Views.obligation(o, x.s()); }).toList();
+            String name = x.s().emp(id).name();
+            Map<String, Object> d = new LinkedHashMap<>(); d.put("employeeId", id); d.put("name", name); d.put("status", st == null ? "NOT_APPLICABLE" : st.status());
+            d.put("compliant", st == null ? 0 : st.compliant()); d.put("atRisk", st == null ? 0 : st.atRisk()); d.put("nonCompliant", st == null ? 0 : st.nonCompliant()); d.put("obligations", l);
+            return ok(x, d, name + " is " + Text.label((String) d.get("status")) + " with " + Text.plural(l.size(), "open obligation", "open obligations") + (l.isEmpty() ? "." : ": " + String.join("; ", l.stream().limit(5).map(o -> "\"" + o.get("title") + "\" due " + o.get("deadline")).toList()) + "."), ev);
+        });
         reg("get_company_compliance", "Company compliance as of configured reference date.", List.of("TRAINING"), x -> {
             var k = kpis.compute(x.vis(), new KpiService.Filter(null, null, null, null));
             @SuppressWarnings("unchecked") var comp = (Map<String, Object>) k.get("compliance");
@@ -210,7 +220,7 @@ public class ToolGateway {
         long t0 = System.currentTimeMillis(); String callId = UUID.randomUUID().toString();
         if (!t.roles().contains(c.role())) { audit.record(c, "TOOL_DENIED", "tool", name, "DENIED", null, Map.of("callId", callId), null); throw ApiException.forbidden(); }
         Map<String, Object> a = args == null ? Map.of() : args;
-        for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
+        for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId", "employeeId").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
         Snapshot s = data.get();
         try {
             ToolResult r = t.fn().apply(new Ctx(c, s, engine.compute(s), scope.activeVisible(c), a));

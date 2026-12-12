@@ -83,3 +83,7 @@ See [docs/CHANGELOG-phase-2.md](docs/CHANGELOG-phase-2.md) for the per-item chan
 
 See [docs/CHANGELOG-phase-3.md](docs/CHANGELOG-phase-3.md) for the items and the product-owner decisions. New: working notifications and scheduled reminders (email and Teams are optional and off by default: `KLX_MAIL_ENABLED`, `KLX_MAIL_FROM`, `KLX_TEAMS_WEBHOOK`; `klx.jobs.enabled` switches the schedulers), employee plan and calendar with ICS, team heatmap, delegation, approval SLA and comments, budget report, compliance trend and what-if, configuration impact preview, import dry run, IFCAM schedule and bulk catalogue actions. The scheduler assumes a single backend instance.
 
+## Phase 4 (assistant history and agentic UI)
+
+See [docs/CHANGELOG-phase-4.md](docs/CHANGELOG-phase-4.md). The Assistant is now a two-pane chat with server-side history per person and role, live phase and tool steps over server-sent events (`POST /api/v1/assistant/conversations/{id}/stream`, documented in `docs/architecture/openapi.json`), confirm-before-write action proposals, feedback, slash commands and @mentions. Answers still come only from the same role-scoped read tools as the screens. Retention is 90 days by default (Training can change it). Finance has no assistant.
+

@@ -64,6 +64,7 @@ export class Api {
   put<T>(path: string, body: unknown, headers?: Record<string, string>): Observable<T> {
     return this.http.put<T>(API + path, body, { headers });
   }
+  patch<T>(path: string, body: unknown): Observable<T> { return this.http.patch<T>(API + path, body); }
   delete<T>(path: string): Observable<T> { return this.http.delete<T>(API + path); }
   upload<T>(path: string, form: FormData): Observable<T> { return this.http.post<T>(API + path, form); }
 

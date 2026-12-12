@@ -45,8 +45,7 @@ public class ChatService {
     public Map<String, Object> submit(Caller c, ChatRequest r) {
         if (r == null || r.message() == null || r.message().isBlank()) throw ApiException.invalid("EMPTY_MESSAGE", "message is required");
         if (r.message().length() > MAX_INPUT) throw ApiException.invalid("INPUT_TOO_LONG", "message exceeds " + MAX_INPUT + " characters");
-        Deque<Long> q = rate.computeIfAbsent(c.id() + c.role(), k -> new ArrayDeque<>());
-        synchronized (q) { long now = System.currentTimeMillis(); while (!q.isEmpty() && now - q.peekFirst() > 60_000) q.pollFirst(); if (q.size() >= 20) throw new ApiException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "Too many questions; wait a minute"); q.addLast(now); }
+        checkRate(c);
         UUID conv;
         if (r.conversationId() != null) {
             conv = parse(r.conversationId());
@@ -64,6 +63,12 @@ public class ChatService {
         String question = r.message().strip();
         pool.submit(() -> run(c, exec, question));
         return Map.of("conversationId", conv, "executionId", exec, "status", "PENDING");
+    }
+
+    /** At most 20 questions per minute per person and role (shared by the legacy and the streaming endpoints). */
+    void checkRate(Caller c) {
+        Deque<Long> q = rate.computeIfAbsent(c.id() + c.role(), k -> new ArrayDeque<>());
+        synchronized (q) { long now = System.currentTimeMillis(); while (!q.isEmpty() && now - q.peekFirst() > 60_000) q.pollFirst(); if (q.size() >= 20) throw new ApiException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "Too many questions; wait a minute"); q.addLast(now); }
     }
 
     private UUID parse(String s) { try { return UUID.fromString(s); } catch (Exception e) { throw ApiException.notFound(); } }

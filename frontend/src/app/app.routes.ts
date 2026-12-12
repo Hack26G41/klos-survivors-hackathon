@@ -1,4 +1,4 @@
-import { Routes } from '@angular/router';
+import { Route, Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { loggedIn, rootGuard, roleGuard } from './core/guards';
 
 const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: string, home: string, children: Routes): Routes[number] => ({
@@ -7,6 +7,12 @@ const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: st
 });
 const page = <T>(path: string, load: () => Promise<T>, title?: string) => ({ path, title: title ?? PAGE_TITLES[path.split('/')[0]], loadComponent: () => load() as never });
 const PAGE_TITLES: Record<string, string> = {'plan': 'My plan', 'calendar': 'Calendar', 'heatmap': 'Team heatmap', 'delegations': 'Delegate approvals', 'trends': 'Compliance trend', 'budget': 'Budget', 'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History'};
+
+/** One route for /assistant and /assistant/:id so switching conversation keeps the page (and a running answer) alive. */
+const assistantRoute: Route = {
+  matcher: (segs: UrlSegment[]): UrlMatchResult | null => (segs.length >= 1 && segs.length <= 2 && segs[0].path === 'assistant' ? { consumed: segs, posParams: segs[1] ? { id: segs[1] } : {} } : null),
+  title: 'Assistant', loadComponent: () => import('./pages/assistant').then((m) => m.Assistant),
+};
 
 export const routes: Routes = [
   { path: 'login', title: 'Sign in', loadComponent: () => import('./pages/login').then((m) => m.Login) },
@@ -24,7 +30,7 @@ export const routes: Routes = [
     page('certifications', () => import('./pages/employee').then((m) => m.Certifications)),
     page('paths', () => import('./pages/employee').then((m) => m.Paths)),
     page('access', () => import('./pages/employee').then((m) => m.Access)),
-    page('assistant', () => import('./pages/assistant').then((m) => m.Assistant)),
+    assistantRoute,
   ]),
   section('MANAGER', 'manager', 'dashboard', [
     page('dashboard', () => import('./pages/manager').then((m) => m.ManagerDashboard)),
@@ -39,7 +45,7 @@ export const routes: Routes = [
     page('trends', () => import('./pages/insights').then((m) => m.Trends)),
     page('compliance', () => import('./pages/lists').then((m) => m.Compliance)),
     page('analytics', () => import('./pages/lists').then((m) => m.Analytics)),
-    page('assistant', () => import('./pages/assistant').then((m) => m.Assistant)),
+    assistantRoute,
   ]),
   section('TRAINING', 'training', 'executive', [
     page('executive', () => import('./pages/lists').then((m) => m.Analytics)),
@@ -61,7 +67,7 @@ export const routes: Routes = [
     page('reports', () => import('./pages/training').then((m) => m.Reports)),
     page('configuration', () => import('./pages/training').then((m) => m.Configuration)),
     page('audit', () => import('./pages/training').then((m) => m.Audit)),
-    page('assistant', () => import('./pages/assistant').then((m) => m.Assistant)),
+    assistantRoute,
   ]),
   section('FINANCE', 'finance', 'approvals', [
     page('approvals', () => import('./pages/approvals').then((m) => m.Approvals)),
