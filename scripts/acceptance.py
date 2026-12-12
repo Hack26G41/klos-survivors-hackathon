@@ -237,6 +237,7 @@ s, x = call("POST", "/recommendations/accept", E, {"all": True})
 check("AT01", "Employee", "can accept all remaining", s == 200 and x["accepted"] >= 1, x)
 s, x = call("POST", "/enrolments", E, {"courseId": c_self})
 check("AT01", "Employee", "self-enrols in a free course", s == 200, x)
+check("AT01", "Employee", "the enrolment shows at once on My training", any(r["courseId"] == c_self and r["status"] == "NOT_STARTED" for r in call("GET", "/employees/me/courses", E)[1]))
 history = call("GET", "/assignments?size=100", E)[1]["items"]
 check("AT01", "Employee", "history keeps recommendations, acceptances and enrolments", {"RECOMMENDED", "VOLUNTARY", "MANDATORY"} <= {h["type"] for h in history}, collections.Counter(h["type"] for h in history))
 check("AT01", "Employee", "voluntary learning does not enlarge the compliance denominator", call("GET", f"/compliance?employeeId={ME}&size=100", T)[1]["total"] == mandatory_total, mandatory_total)

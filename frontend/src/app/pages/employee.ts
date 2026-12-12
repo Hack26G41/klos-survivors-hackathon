@@ -79,11 +79,16 @@ void [Bars, STATUS_COLOR];
 
 @Component({
   selector: 'app-my-training',
-  imports: [PageFrame, Panel, Grid],
+  imports: [Tx, PageFrame, Panel, Grid, Button],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-page title="My training" subtitle="Everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Learning history" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" emptyText="No learning records yet." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" /></ui-panel>
+    <app-page title="My training" subtitle="The courses you are enrolled in or assigned, then everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
+      <ui-panel heading="My courses" subheading="Enrolled and assigned courses. Progress appears once the learning platform reports it." [flush]="true">
+        <app-grid [cols]="courseCols" [rows]="courseRows()" caption="My courses" [loading]="courses.loading()" [actionsTpl]="open" [page]="0" [size]="100" [total]="0"
+          emptyText="You are not enrolled in any course yet." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" />
+      </ui-panel>
+      <ng-template #open let-r>@if (r['url']) { <a ui-button size="sm" variant="soft" [href]="r['url']" target="_blank" rel="noopener noreferrer">{{ 'Open course' | tx }}</a> }</ng-template>
+      <ui-panel heading="Learning history" subheading="Activity reported by the learning platforms." [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Learning history" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" emptyText="No learning records yet." emptyActionLabel="Browse the catalogue" [emptyActionLink]="'/employee/catalogue'" /></ui-panel>
     </app-page>
   `,
 })
@@ -96,6 +101,14 @@ export class MyTraining {
   ];
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/employees/me/learning-history', { page: this.page(), size: this.size() }));
   protected readonly exportAll = () => this.api.fetchAll<Row>('/employees/me/learning-history');
+  protected readonly courses = new Query(() => this.api.get<Row[]>('/employees/me/courses'));
+  protected readonly courseCols: GridCol[] = [
+    { key: 'title', label: 'Course' }, { key: 'provider', label: 'Provider' }, { key: 'kind', label: 'Type', kind: 'badge' },
+    { key: 'state', label: 'Status', kind: 'badge' }, { key: 'targetDate', label: 'Target date', kind: 'date' },
+  ];
+  private static readonly KIND: Record<string, string> = { VOLUNTARY: 'Enrolled', MANDATORY: 'Mandatory' };
+  private static readonly STATE: Record<string, string> = { NOT_STARTED: 'Not started', IN_PROGRESS: 'In progress', COMPLETED: 'Completed' };
+  protected readonly courseRows = computed<Row[]>(() => (this.courses.data() ?? []).map((r) => ({ ...r, kind: MyTraining.KIND[String(r['type'])] ?? r['type'], state: MyTraining.STATE[String(r['status'])] ?? r['status'] })));
 }
 
 @Component({

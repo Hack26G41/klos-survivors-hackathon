@@ -115,7 +115,7 @@ export class Catalogue {
   protected readonly editOpen = signal(false); protected readonly editing = signal<string | null>(null); protected readonly fe = signal<Record<string, string>>({});
   protected readonly f = { title: signal(''), provider: signal('Supplementary'), providerContentId: signal(''), category: signal(''), durationHours: signal(''), costEur: signal('0'), url: signal(''), description: signal('') };
 
-  protected enrol(r: Row): void { this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), 'Enrolled — it now appears in My training'); }
+  protected enrol(r: Row): void { this.acts.run(this.api.post('/enrolments', { courseId: r['id'] }, idemKey()), 'Enrolled — it is listed under My courses in My training'); }
   protected request(r: Row): void { this.sel.set(r); this.reqOpen.set(true); }
   protected edit(r: Row | null): void {
     this.editing.set(r ? String(r['id']) : null); this.editVersion = Number(r?.['version'] ?? 1); this.fe.set({}); this.attempted.set(false);

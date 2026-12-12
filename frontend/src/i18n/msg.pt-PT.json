@@ -975,5 +975,12 @@
   "Enrol directly in free courses. Anything with a cost needs approval.": "Inscreva-se diretamente nos cursos gratuitos. Tudo o que tem custo precisa de aprovação.",
   "With no cost, there is nothing to approve: you are enrolled straight away. Enter a cost only for something to pay, such as an exam or an external session.": "Sem custo, não há nada a aprovar: fica inscrito de imediato. Indique um custo só se houver algo a pagar, como um exame ou uma sessão externa.",
   "Free courses need no approval. Requests with a cost go to your manager, then Training, then Finance.": "Os cursos gratuitos não precisam de aprovação. Os pedidos com custo passam pelo seu gestor, depois pela Formação e depois pelas Finanças.",
-  "Duration not recorded": "Duração não registada"
+  "Duration not recorded": "Duração não registada",
+  "My courses": "Os meus cursos",
+  "Enrolled and assigned courses. Progress appears once the learning platform reports it.": "Cursos em que está inscrito ou atribuídos. O progresso aparece quando a plataforma o comunica.",
+  "The courses you are enrolled in or assigned, then everything recorded for you across IFCAM, LinkedIn, Pluralsight and supplementary sources.": "Os seus cursos (inscrições e atribuições) e depois tudo o que está registado para si no IFCAM, LinkedIn, Pluralsight e fontes complementares.",
+  "You are not enrolled in any course yet.": "Ainda não está inscrito em nenhum curso.",
+  "You are enrolled in “{title}”. It is listed under My courses in My training.": "Está inscrito em «{title}». Aparece em Os meus cursos, na página A minha formação.",
+  "Enrolled — it is listed under My courses in My training": "Inscrito: o curso aparece em Os meus cursos, na página A minha formação",
+  "Activity reported by the learning platforms.": "Atividade comunicada pelas plataformas de formação."
 }

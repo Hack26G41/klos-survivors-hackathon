@@ -210,7 +210,7 @@ interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: 
         <p>@if (result()['enrolledIn']?.length) { {{ 'Enrolled in: {names}.' | tx: { names: result()['enrolledIn'].join(', ') } }} }
           @if (result()['requestIds']?.length) { {{ 'Submitted: {ids}.' | tx: { ids: result()['requestIds'].join(', ') } }} }
           @else if (result()['enrolledIn']) { }
-          @else if (result()['enrolled']) { {{ 'You are enrolled in “{title}”. It is in My training.' | tx: { title: result()['title'] } }} }
+          @else if (result()['enrolled']) { {{ 'You are enrolled in “{title}”. It is listed under My courses in My training.' | tx: { title: result()['title'] } }} }
           @else if (action().kind === 'WITHDRAW_REQUEST') { {{ 'Request {id} was withdrawn.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'APPROVE_REQUEST') { {{ 'Request {id} was approved.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'REJECT_REQUEST') { {{ 'Request {id} was rejected.' | tx: { id: result()['requestId'] } }} }

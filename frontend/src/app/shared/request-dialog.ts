@@ -89,7 +89,7 @@ export class RequestDialog {
     this.attempted.set(true); this.serverErrors.set({});
     if (this.free()) {
       this.busy.set(true);
-      this.acts.run(this.api.post('/enrolments', { courseId: this.course()!.id }, idemKey()), 'Enrolled — it now appears in My training',
+      this.acts.run(this.api.post('/enrolments', { courseId: this.course()!.id }, idemKey()), 'Enrolled — it is listed under My courses in My training',
         () => { this.busy.set(false); this.open.set(false); this.done.emit(); }, () => this.busy.set(false));
       return;
     }
