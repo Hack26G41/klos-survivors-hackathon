@@ -21,7 +21,7 @@ public class AssistantController {
     private static Caller who(Caller c) { return c.require("EMPLOYEE", "MANAGER", "TRAINING", "FINANCE"); }
 
     @GetMapping("/briefing")
-    public Map<String, Object> briefing(Caller c) { return svc.briefing(who(c)); }
+    public Map<String, Object> briefing(Caller c, @RequestParam(required = false) String lang) { return svc.briefing(who(c), lang); }
 
     @GetMapping("/capabilities")
     public Map<String, Object> capabilities(Caller c) { return svc.capabilities(who(c)); }

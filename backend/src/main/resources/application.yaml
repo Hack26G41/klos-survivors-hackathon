@@ -56,3 +56,7 @@ klx:
   ai:
     enabled: ${KLX_AI_ENABLED:true}
     timeout-seconds: 20
+    # Used only to show the estimated cost under the chat box. Leave unset to show no cost.
+    price-input-per-mtok: ${KLX_AI_PRICE_INPUT_PER_MTOK:}
+    price-output-per-mtok: ${KLX_AI_PRICE_OUTPUT_PER_MTOK:}
+    eur-rate: ${KLX_AI_EUR_RATE:}

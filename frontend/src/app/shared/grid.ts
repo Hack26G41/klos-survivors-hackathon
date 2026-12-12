@@ -9,6 +9,8 @@ import { Badge, Button, Checkbox, Select, Table, TableColumn } from '../ui';
 
 export interface GridCol extends TableColumn<Record<string, unknown>> {
   kind?: 'text' | 'badge' | 'date' | 'num' | 'eur' | 'bool' | 'mono' | 'rate' | 'datetime';
+  /** Words shown instead of a dash when an amount is missing. */
+  emptyValue?: string;
 }
 export type Row = Record<string, unknown>;
 
@@ -103,7 +105,7 @@ export function sortRows(rows: Row[], sort: string): Row[] {
           @case ('date') { {{ value ? (value | date: 'yyyy-MM-dd') : '—' }} }
           @case ('datetime') { <time [attr.datetime]="value" [title]="tzTitle(value)">{{ fmtTime(value) }}</time> }
           @case ('num') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-1') }} }
-          @case ('eur') { {{ value === null || value === undefined ? '—' : (value | number: '1.0-2') + ' €' }} }
+          @case ('eur') { {{ value === null || value === undefined ? (emptyOf(key) ? tx(emptyOf(key)!) : '—') : (value | number: '1.0-2') + ' €' }} }
           @case ('rate') { {{ value ?? '—' }} }
           @case ('bool') { {{ tx(value ? 'Yes' : 'No') }} }
           @case ('mono') { <code>{{ value ?? '—' }}</code> }
@@ -210,6 +212,7 @@ export class Grid {
   ]);
   protected readonly shown = computed(() => (this.serverSort() ? this.rows() : sortRows(this.rows(), this.sort())));
   protected readonly sortNote = computed(() => !!this.sort() && !this.serverSort() && this.total() > this.size());
+  protected emptyOf(key: string): string | undefined { return this.cols().find((c) => c.key === key)?.emptyValue; }
   protected kindOf(key: string): string { return this.cols().find((c) => c.key === key)?.kind ?? 'text'; }
   protected fmtTime(v: unknown): string { return formatDateTime(v as string); }
   /** Full timestamp for the tooltip: the exact instant in UTC plus the viewer's timezone, so audit times are unambiguous. */

@@ -98,10 +98,10 @@ interface BLine { businessUnit: string; costCenter: string; amount: string }
       @if (q.data(); as d) {
         <ui-panel heading="Total" [subheading]="d['definition']">
           <dl class="tot">
-            <div><dt>{{ 'Budget' | tx }}</dt><dd>{{ $any(d['total']).budget | number: '1.0-0' }} €</dd></div>
+            <div><dt>{{ 'Budget' | tx }}</dt><dd>@if ($any(d['total']).budget > 0) { {{ $any(d['total']).budget | number: '1.0-0' }} € } @else { {{ 'No budget' | tx }} }</dd></div>
             <div><dt>{{ 'Spent' | tx }}</dt><dd>{{ $any(d['total']).spent | number: '1.0-0' }} €</dd></div>
             <div><dt>{{ 'Forecast' | tx }}</dt><dd>{{ $any(d['total']).forecast | number: '1.0-0' }} €</dd></div>
-            <div><dt>{{ 'Remaining' | tx }}</dt><dd [class.neg]="$any(d['total']).remaining < 0">{{ $any(d['total']).remaining | number: '1.0-0' }} €</dd></div>
+            <div><dt>{{ 'Remaining' | tx }}</dt><dd [class.neg]="$any(d['total']).remaining < 0">@if ($any(d['total']).budget > 0) { {{ $any(d['total']).remaining | number: '1.0-0' }} € } @else { {{ 'No budget' | tx }} }</dd></div>
           </dl>
         </ui-panel>
         <ui-panel heading="By business unit" [flush]="true"><app-grid [cols]="cols" [rows]="units()" caption="Budget by business unit" [tools]="false" [page]="0" [size]="200" [total]="0" /></ui-panel>
@@ -132,12 +132,12 @@ export class Budget {
   protected readonly q = new Query(() => this.api.get<Record<string, any>>('/finance/budget', { year: this.yearNum() }));
   private yearNum(): number | undefined { const n = Number(this.year()); return Number.isInteger(n) && n >= 2000 && n <= 2100 ? n : undefined; }
   protected readonly cols: GridCol[] = [
-    { key: 'businessUnit', label: 'Business unit' }, { key: 'costCenter', label: 'Cost centre' }, { key: 'budget', label: 'Budget', kind: 'eur', align: 'end' }, { key: 'spent', label: 'Spent', kind: 'eur', align: 'end' },
-    { key: 'forecast', label: 'Forecast', kind: 'eur', align: 'end' }, { key: 'remaining', label: 'Remaining', kind: 'eur', align: 'end' }, { key: 'usedPct', label: 'Used %', kind: 'num', align: 'end' },
+    { key: 'businessUnit', label: 'Business unit' }, { key: 'costCenter', label: 'Cost centre' }, { key: 'budget', label: 'Budget', kind: 'eur', align: 'end', emptyValue: 'No budget' }, { key: 'spent', label: 'Spent', kind: 'eur', align: 'end' },
+    { key: 'forecast', label: 'Forecast', kind: 'eur', align: 'end' }, { key: 'remaining', label: 'Remaining', kind: 'eur', align: 'end', emptyValue: 'No budget' }, { key: 'usedPct', label: 'Used %', kind: 'num', align: 'end' },
     { key: 'status', label: 'Status', kind: 'badge' },
   ];
   /** Rows carry a status word so over-budget is never shown by colour alone. */
-  private decorate(rows: Row[] | undefined): Row[] { return (rows ?? []).map((r) => ({ ...r, status: r['overBudget'] ? 'OVER_BUDGET' : r['noBudget'] ? 'NO_BUDGET' : 'OK' })); }
+  private decorate(rows: Row[] | undefined): Row[] { return (rows ?? []).map((r) => ({ ...r, budget: Number(r['budget']) > 0 ? r['budget'] : null, status: r['overBudget'] ? 'OVER_BUDGET' : r['noBudget'] ? 'NO_BUDGET' : 'OK' })); }
   protected readonly units = computed(() => this.decorate(this.q.data()?.['businessUnits']));
   protected readonly lineRows = computed(() => this.decorate(this.q.data()?.['rows']));
   protected export(): void { void this.api.download('/finance/budget/export', 'budget.csv', { year: this.yearNum() }); }

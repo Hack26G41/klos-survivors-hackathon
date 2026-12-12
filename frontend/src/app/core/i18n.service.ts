@@ -92,6 +92,12 @@ export class I18n {
     return params ? out.replace(/\{(\w+)\}/g, (m, p: string) => (p in params ? String(params[p]) : m)) : out;
   };
 
+  /** {@link tx} in a given language, for content that keeps the language of the question it answers. */
+  readonly txIn = (lang: Lang, text: string, params?: TParams): string => {
+    const out = MSGS[lang][text] ?? text;
+    return params ? out.replace(/\{(\w+)\}/g, (m, p: string) => (p in params ? String(params[p]) : m)) : out;
+  };
+
   set(lang: Lang): void {
     this.lang.set(lang);
   }

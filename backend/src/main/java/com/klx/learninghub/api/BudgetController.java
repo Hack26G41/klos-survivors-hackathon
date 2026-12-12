@@ -68,7 +68,7 @@ public class BudgetController {
     private Map<String, Object> row(String bu, String cc, Acc a) {
         Map<String, Object> m = new LinkedHashMap<>();
         BigDecimal remaining = a.budget.subtract(a.spent).subtract(a.forecast);
-        m.put("businessUnit", bu); m.put("costCenter", cc); m.put("budget", a.budget); m.put("spent", a.spent); m.put("forecast", a.forecast); m.put("remaining", remaining);
+        m.put("businessUnit", bu); m.put("costCenter", cc); m.put("budget", a.budget); m.put("spent", a.spent); m.put("forecast", a.forecast); m.put("remaining", a.budget.signum() == 0 ? null : remaining);   // no budget, nothing remains
         m.put("usedPct", a.budget.signum() == 0 ? null : a.spent.add(a.forecast).multiply(BigDecimal.valueOf(100)).divide(a.budget, 1, java.math.RoundingMode.HALF_UP));
         m.put("overBudget", a.budget.signum() > 0 && remaining.signum() < 0);
         m.put("noBudget", a.budget.signum() == 0 && a.spent.add(a.forecast).signum() > 0);

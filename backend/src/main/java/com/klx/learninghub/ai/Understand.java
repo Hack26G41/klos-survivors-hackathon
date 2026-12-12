@@ -110,6 +110,24 @@ public final class Understand {
         }
         if (Lang.has(m, "GREETING") && Lang.tokens(m).size() <= 4) return p("GREETING", lang, a());
 
+        if (m.matches("^(show (me )?|give me |montre(-moi| moi)? |mostra(-me| me)? )?(my week|my weekly briefing|ma semaine|(a )?minha semana)\\b.*"))
+            return p("WEEK", lang, a(), switch (role) {
+                case "MANAGER" -> new String[]{"get_team_upcoming_deadlines=", "get_pending_approvals=", "get_team_non_compliant_employees="};
+                case "TRAINING" -> new String[]{"get_pending_approvals=", "get_overdue_obligations=", "get_company_compliance="};
+                case "FINANCE" -> new String[]{"get_pending_approvals=", "get_budget_status="};
+                default -> new String[]{"get_my_next_deadline=", "get_my_pending_training=", "get_my_requests="};
+            });
+
+        // several rejections are picked on one card, each with the reason
+        if (!role.equals("EMPLOYEE") && Lang.has(m, "REJECT") && Lang.has(m, "ALL") && Lang.requestIds(q).isEmpty()) return p("APPROVALS", lang, a(), "get_pending_approvals=");
+
+        // "and the first one?" after a list of requests: the same thing for that row
+        if (!role.equals("EMPLOYEE") && Lang.ordinal(m) != 0 && !mem.requestIds().isEmpty() && Lang.requestIds(q).isEmpty() && !Lang.any(m, "APPROVE", "REJECT")
+                && m.length() <= 40 && m.matches("^(and|what about|how about|et|e)\\b.*")) {
+            String again = "APPROVE".equals(mem.intent()) || "REJECT".equals(mem.intent()) ? mem.intent() : "APPROVALS";
+            return p(again, lang, a("requestIds", pick(mem.requestIds(), Lang.ordinal(m))), "get_pending_approvals=");
+        }
+
         if ((role.equals("EMPLOYEE") || role.equals("MANAGER")) && Lang.has(m, "BUDGET") && Lang.requestIds(q).isEmpty() && !Lang.any(m, "APPROVE", "REJECT")) return p("SWITCH_ROLE", lang, a("targetRole", "FINANCE"));
         // one's own learning belongs to the Employee role
         if (!role.equals("EMPLOYEE") && m.matches(".*\\b(my|mes|meus|minhas) (own )?(trainings?|courses?|certifications?|learning path|formations?|certificats?|formacoes|formacao|cursos|certificacoes)\\b.*") && !Lang.has(m, "TEAM"))
@@ -140,6 +158,9 @@ public final class Understand {
     // ------------------------------------------------------------------ EMPLOYEE
     private static Parsed employee(String q, String m, String lang, Memory mem, LocalDate ref) {
         Parsed sw = switchRole("EMPLOYEE", m, lang); if (sw != null) return sw;
+        // "3 days instead" right after a reminder answer is a new number of days for the same reminder
+        if ("SET_REMINDER".equals(mem.intent()) && m.matches(".*\\b\\d{1,2}\\s*(day|days|jour|jours|dia|dias|week|weeks|semaine|semaines|semana|semanas)\\b.*") && m.length() <= 60)
+            return p("SET_REMINDER", lang, a("daysBefore", daysBefore(m)), "get_my_next_deadline=");
         List<String> ids = Lang.requestIds(q); String topic = topicOf(q);
         boolean mentionsRequest = Lang.has(m, "MYREQ") || !ids.isEmpty();
 
@@ -158,7 +179,9 @@ public final class Understand {
         if (Lang.has(m, "REMIND") && m.matches(".*\\b(me|moi|mim|myself|nous)\\b.*") && (Lang.has(m, "DEADLINE") || m.contains("before") || m.contains("avant") || m.contains("antes")))
             return p("SET_REMINDER", lang, a("daysBefore", daysBefore(m)), "get_my_next_deadline=");
         if (Lang.has(m, "WHY") && (Lang.has(m, "COMPLIANCE") || Lang.has(m, "OVERDUE") || m.matches(".*\\b(at risk|en danger|em risco|status|statut|estado)\\b.*")))
-            return p("WHY_STATUS", lang, a(), "get_my_compliance=", "get_my_pending_training=");
+            return p("WHY_STATUS", lang, a(), "get_my_compliance=", "get_status_reasons=");
+        if (Lang.has(m, "WHY") && Lang.tokens(m).size() <= 4 && ("MY_STATUS".equals(mem.intent()) || "WHY_STATUS".equals(mem.intent())))
+            return p("WHY_STATUS", lang, a(), "get_my_compliance=", "get_status_reasons=");
         if (ownRequests(m)) return p("MY_REQUESTS", lang, a("requestIds", ids), "get_my_requests=");
         if (mentionsRequest && !Lang.has(m, "REQUEST") || mentionsRequest && (Lang.has(m, "WAITING") || Lang.has(m, "STATUS") || Lang.has(m, "APPROVE")) || !ids.isEmpty())
             return p("MY_REQUESTS", lang, a("requestIds", ids, "topic", ids.isEmpty() ? topic : ""), "get_my_requests=" + (ids.isEmpty() ? "" : ""));

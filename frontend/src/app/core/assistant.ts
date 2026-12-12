@@ -11,7 +11,9 @@ export type Block =
 export interface FollowUp { kind: 'ask' | 'open'; label: string; route?: string }
 export interface SourceRef { label: string; route: string }
 export interface ActionRef { id: string; kind: string; title: string; status: 'PROPOSED' | 'CONFIRMED' | 'DISMISSED' | 'FAILED' | 'RESOLVED'; result?: Record<string, unknown> }
-export interface Meta { mode?: string; period?: string; steps?: Step[]; evidenceCount?: number; evidence?: string[]; asOf?: string; refused?: string; suggestions?: string[]; aiModelAvailable?: boolean }
+/** What the model really reported for one answer. {@code partial}: a call was made and its usage is unknown. */
+export interface Usage { toolCalls: number; toolMs: number; inputTokens: number; outputTokens: number; costEur?: number | null; partial?: boolean }
+export interface Meta { mode?: string; period?: string; steps?: Step[]; evidenceCount?: number; evidence?: string[]; asOf?: string; refused?: string; suggestions?: string[]; aiModelAvailable?: boolean; lang?: 'en' | 'fr' | 'pt'; usage?: Usage; replacedUsage?: Usage[] }
 export interface Message {
   id: string; role: 'user' | 'assistant'; content: string | null; status: string; createdAt?: string; meta?: Meta;
   blocks?: Block[]; followUps?: FollowUp[]; sources?: SourceRef[]; actions?: ActionRef[]; feedback?: { rating: 'UP' | 'DOWN'; reason?: string };
@@ -70,24 +72,42 @@ export function applyMention(text: string, at: { start: number; query: string },
 
 // ------------------------------------------------------------------ light markdown
 /** Answers may use bold, code, links and lists. They are parsed into plain parts and rendered by the template: never as HTML. */
-export interface MdSpan { t: 'text' | 'b' | 'code' | 'a'; v: string; href?: string }
-export interface MdBlock { t: 'p' | 'ul' | 'ol'; items: MdSpan[][] }
+export interface MdSpan { t: 'text' | 'b' | 'code' | 'a' | 'link'; v: string; href?: string }
+export interface MdBlock { t: 'p' | 'ul' | 'ol' | 'table'; items: MdSpan[][]; head?: MdSpan[][]; rows?: MdSpan[][][] }
+
+/** A path inside this app: one leading slash, so never another host, a protocol or a backslash trick. */
+export function isInternalPath(href: string): boolean { return /^\/(?![\/\\])[\w\-./?=&%:]*$/.test(href); }
 
 export function mdSpans(line: string): MdSpan[] {
-  const out: MdSpan[] = []; const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g; let last = 0; let m: RegExpExecArray | null;
+  const out: MdSpan[] = []; const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^\s)]+)\)/g; let last = 0; let m: RegExpExecArray | null;
+  const text = (v: string) => { const prev = out.at(-1); if (prev?.t === 'text') prev.v += v; else if (v) out.push({ t: 'text', v }); };
   while ((m = re.exec(line))) {
-    if (m.index > last) out.push({ t: 'text', v: line.slice(last, m.index) });
-    out.push(m[1] ? { t: 'b', v: m[1] } : m[2] ? { t: 'code', v: m[2] } : { t: 'a', v: m[3], href: m[4] });
+    text(line.slice(last, m.index));
+    if (m[1]) out.push({ t: 'b', v: m[1] });
+    else if (m[2]) out.push({ t: 'code', v: m[2] });
+    else if (/^https?:\/\//.test(m[4])) out.push({ t: 'a', v: m[3], href: m[4] });
+    else if (isInternalPath(m[4])) out.push({ t: 'link', v: m[3], href: m[4] });
+    else text(m[0]);   // javascript:, data:, //host… stay plain text
     last = re.lastIndex;
   }
-  if (last < line.length) out.push({ t: 'text', v: line.slice(last) });
+  text(line.slice(last));
   return out;
 }
 
+const cells = (line: string): string[] => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+const isDivider = (line: string | undefined): boolean => !!line && line.includes('|') && cells(line).every((c) => /^:?-{2,}:?$/.test(c));
+
 export function mdBlocks(text: string): MdBlock[] {
   const out: MdBlock[] = [];
-  for (const raw of text.split(/\n+/)) {
-    const line = raw.replace(/^#{1,6}\s+/, '').trimEnd(); if (!line.trim()) continue;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/^#{1,6}\s+/, '').trimEnd(); if (!line.trim()) continue;
+    // a table is a header row, a |---| divider and the rows under it
+    if (line.trim().startsWith('|') && isDivider(lines[i + 1])) {
+      const head = cells(line).map(mdSpans), rows: MdSpan[][][] = [];
+      for (i += 2; i < lines.length && lines[i].trim().startsWith('|'); i++) { const r = cells(lines[i]); rows.push(head.map((_, n) => mdSpans(r[n] ?? ''))); }
+      i--; out.push({ t: 'table', items: [], head, rows }); continue;
+    }
     const ul = /^\s*[-*•]\s+(.*)$/.exec(line), ol = /^\s*\d{1,2}[.)]\s+(.*)$/.exec(line);
     const t = ul ? 'ul' : ol ? 'ol' : 'p', item = mdSpans(ul?.[1] ?? ol?.[1] ?? line);
     const prev = out.at(-1);

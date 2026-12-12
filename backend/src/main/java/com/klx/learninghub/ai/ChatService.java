@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -98,7 +99,7 @@ public class ChatService {
             if (cancelled.remove(exec.toString())) { jdbc.update("update chat_message set status = 'CANCELLED' where id = ? and status = 'PENDING'", exec); return; }
             answer = sentences.isEmpty() ? "I could not find authorized data to answer that question." : String.join(" ", sentences);
             String mode = "DETERMINISTIC";
-            String phrased = phrase(question, Json.write(facts), answer);
+            String phrased = phrase(question, Json.write(facts), answer).text();
             if (phrased != null) { answer = phrased; mode = "MODEL"; }
             meta.put("steps", steps); meta.put("evidence", new LinkedHashSet<>(evidence)); meta.put("mode", mode); meta.put("aiModelAvailable", mode.equals("MODEL"));
             meta.put("referenceDate", ref.value); meta.put("period", "as of reference date");
@@ -114,25 +115,37 @@ public class ChatService {
     /** Supervisor intent classification -> allow-listed tool names per role (bounded to MAX_STEPS). */
     List<String[]> plan(Caller c, String q) { return Intent.classify(c.role(), q).plan(); }
 
-    /** Optional model phrasing, grounded on the facts and validated. Returns null to keep the deterministic answer. */
-    String phrase(String question, String facts, String deterministic) {
-        if (!props.aiEnabled || System.currentTimeMillis() < breakerUntil) return null;
+    /** The model's wording ({@code text} is null when it is not used) and what the call really consumed. */
+    record Phrasing(String text, long inputTokens, long outputTokens, boolean unknown) {
+        static final Phrasing NOT_CALLED = new Phrasing(null, 0, 0, false);
+    }
+
+    /** Optional model phrasing, grounded on the facts and validated. A null text keeps the deterministic answer. */
+    Phrasing phrase(String question, String facts, String deterministic) {
+        if (!props.aiEnabled || System.currentTimeMillis() < breakerUntil) return Phrasing.NOT_CALLED;
         ChatModel cm = model.getIfAvailable();
-        if (cm == null || !modelConfigured()) return null;
-        Future<String> f = modelPool.submit(() -> ChatClient.create(cm).prompt()
+        if (cm == null || !modelConfigured()) return Phrasing.NOT_CALLED;
+        Future<ChatResponse> f = modelPool.submit(() -> ChatClient.create(cm).prompt()
                 .system("You are a learning assistant. Answer concisely using ONLY the FACTS provided. Never invent numbers, names or dates. If the facts do not answer the question, say so.")
-                .user("QUESTION: " + question + "\nFACTS: " + facts + "\nDRAFT: " + deterministic).call().content());
+                .user("QUESTION: " + question + "\nFACTS: " + facts + "\nDRAFT: " + deterministic).call().chatResponse());
         try {
-            String out = f.get(props.aiTimeout, TimeUnit.SECONDS);
+            ChatResponse response = f.get(props.aiTimeout, TimeUnit.SECONDS);
             modelFailures.set(0);
-            if (out == null || out.isBlank()) return null;
-            if (!grounded(out, facts + " " + question + " " + deterministic)) { log.info("model answer rejected: it contains a number not in the evidence"); return null; }
-            return out.strip();
+            // Read the usage before judging the text: a rejected answer was still paid for.
+            var usage = response == null || response.getMetadata() == null ? null : response.getMetadata().getUsage();
+            long in = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+            long out = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+            String text = response == null || response.getResult() == null || response.getResult().getOutput() == null ? null : response.getResult().getOutput().getText();
+            if (text != null && (text.isBlank() || !grounded(text, facts + " " + question + " " + deterministic))) {
+                if (!text.isBlank()) log.info("model answer rejected: it contains a number not in the evidence");
+                text = null;
+            }
+            return new Phrasing(text == null ? null : text.strip(), in, out, in == 0 && out == 0);
         } catch (Exception e) {
             f.cancel(true);
             log.warn("model call failed, keeping the deterministic answer: {}", e.toString());
             if (modelFailures.incrementAndGet() >= 3) { breakerUntil = System.currentTimeMillis() + 30_000; modelFailures.set(0); }
-            return null;
+            return new Phrasing(null, 0, 0, true);
         }
     }
 

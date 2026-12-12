@@ -22,6 +22,16 @@ public class Props {
     @Value("${klx.demo.finance}") public String demoFinance;
     @Value("${klx.ai.enabled}") public boolean aiEnabled;
     @Value("${klx.ai.timeout-seconds}") public int aiTimeout;
+    // Model prices per million tokens and the rate from their currency to EUR. Blank: the assistant shows no cost.
+    @Value("${klx.ai.price-input-per-mtok:#{null}}") public String aiPriceInput;
+    @Value("${klx.ai.price-output-per-mtok:#{null}}") public String aiPriceOutput;
+    @Value("${klx.ai.eur-rate:#{null}}") public String aiEurRate;
+
+    /** A configured amount, or null when it is missing or not a positive number. */
+    public static java.math.BigDecimal amount(String value) {
+        if (value == null || value.isBlank()) return null;
+        try { var n = new java.math.BigDecimal(value.trim()); return n.signum() < 0 ? null : n; } catch (NumberFormatException e) { return null; }
+    }
     @Value("${klx.notify.teams-webhook:}") public String teamsWebhook;
     @Value("${klx.notify.mail-from:learning-hub@example.invalid}") public String mailFrom;
     @Value("${klx.notify.mail-enabled:false}") public boolean mailEnabled;

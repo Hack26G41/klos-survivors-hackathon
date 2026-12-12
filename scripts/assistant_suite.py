@@ -101,7 +101,7 @@ class Chat:
         if not a: check(self.role, label, False, "card not offered: " + str([x["kind"] for x in m.get("actions", [])])); return None
         s, p = call("GET", f"/assistant/actions/{a['id']}", self.token)
         check(self.role, label + " previews first", s == 200, (s, p))
-        if kind == "CHOOSE_COURSE" and body and body.get("courseId") is None:
+        if kind in ("CHOOSE_COURSE", "CHOOSE_ASSIGNMENT") and body and body.get("courseId") is None:
             body = {**body, "courseId": p["payload"]["options"][0]["courseId"]}
         s, r = call("POST", f"/assistant/actions/{a['id']}/confirm", self.token, body or {})
         check(self.role, label, s == expect, (s, r))
@@ -131,7 +131,7 @@ def main():
     e.say("Montre mes demandes", tools=["get_my_requests"], has="demande", lacks="1 request |approved, ")
     e.say("Quero ver os meus pedidos", tools=["get_my_requests"], has="pedido|request")
     e.say("What is my compliance status?", tools=["get_my_compliance"])
-    e.say("why am I non-compliant?", tools=["get_my_compliance", "get_my_pending_training"])
+    e.say("why am I non-compliant?", tools=["get_my_compliance", "get_status_reasons"])
     e.say("Which mandatory trainings am I missing?", tools=["get_my_pending_training"])
     e.say("Quelles formations obligatoires me manquent ?", tools=["get_my_pending_training"], has="retard|il vous reste", lacks="mandatory items|item at risk")
     e.say("What is my next deadline?", tools=["get_my_next_deadline"])
@@ -169,7 +169,7 @@ def main():
 
     m = e.say("remind me 10 days before my next deadline", tools=["get_my_next_deadline"], card="SET_REMINDER")
     e.confirm(m, "SET_REMINDER", name="set a personal reminder")
-    e.say("remind me 10 days before my next deadline", no_card=True, has="already")
+    e.say("remind me 10 days before my next deadline", card="SET_REMINDER", has="passed.*already have a reminder")   # the date is gone: other dates are offered
     m = e.say("my certifications", tools=["get_my_certifications"], card="REQUEST_RENEWAL")
     e.confirm(m, "REQUEST_RENEWAL", name="request a renewal")
     e.say("Do I have certifications expiring soon?", tools=["get_my_certifications"], no_card=True)
@@ -219,10 +219,10 @@ def main():
     g.say("reject R999", no_card=True)
     g.say("aprovar R999", no_card=True)
     g.say("approve all free requests", tools=["get_pending_approvals"])
-    m = g.say("assign Python to my team", tools=[], card="ASSIGN_COURSE")
-    g.say("assign Python to my team", card="ASSIGN_COURSE")
-    g.confirm(m, "ASSIGN_COURSE", name="assign a course to the team")
-    g.say("assign Python to my team", no_card=True, has="already|nobody")
+    m = g.say("assign Python to my team", tools=[], card="CHOOSE_ASSIGNMENT")
+    g.say("assign Python to my team", card="CHOOSE_ASSIGNMENT")
+    g.confirm(m, "CHOOSE_ASSIGNMENT", body={"courseId": None}, name="assign a course to the team")
+    g.say("assign Python to my team")   # the course just assigned is no longer offered
     g.say("assign zzqx underwater knitting to my team", no_card=True, has="closest|could not")
     m = g.say("remind my team", card="REMIND_PEOPLE")
     g.confirm(m, "REMIND_PEOPLE", name="remind the team")

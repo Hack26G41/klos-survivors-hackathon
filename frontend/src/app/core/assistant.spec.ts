@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Conv, applyMention, expandSlash, groupConversations, mentionAt, parseSse, slashMatches, timeLabel } from './assistant';
+import { Conv, applyMention, expandSlash, groupConversations, isInternalPath, mdBlocks, mdSpans, mentionAt, parseSse, slashMatches, timeLabel } from './assistant';
 
 const NOW = new Date(2026, 11, 12, 10, 0, 0);
 const at = (daysAgo: number, h = 9) => new Date(2026, 11, 12 - daysAgo, h, 0, 0).toISOString();
@@ -66,5 +66,24 @@ describe('4.3 stream parser', () => {
   });
   it('joins multi-line data', () => {
     expect(parseSse('event:a\ndata: {"x":\ndata: 1}\n\n').events[0].data).toEqual({ x: 1 });
+  });
+});
+
+describe('markdown tables and links', () => {
+  it('turns a pipe table into a table block and keeps the text around it', () => {
+    const b = mdBlocks('Courses:\n| Course | Hours |\n|---|---:|\n| **Python** | 5 |\n| Java | 3 |\nDone.');
+    expect(b.map((x) => x.t)).toEqual(['p', 'table', 'p']);
+    expect(b[1].head!.map((h) => h[0].v)).toEqual(['Course', 'Hours']);
+    expect(b[1].rows!.map((r) => r.map((c) => c[0].v))).toEqual([['Python', '5'], ['Java', '3']]);
+    expect(b[1].rows![0][0][0].t).toBe('b');
+  });
+  it('leaves a lone pipe line as text', () => { expect(mdBlocks('| not a table |')[0].t).toBe('p'); });
+  it('links inside the app, and nowhere else by a trick', () => {
+    expect(mdSpans('see [my team](/manager/team?status=AT_RISK)')[1]).toEqual({ t: 'link', v: 'my team', href: '/manager/team?status=AT_RISK' });
+    expect(mdSpans('[docs](https://example.com/a)')[0].t).toBe('a');
+    for (const href of ['//evil.example', '/\\evil.example', 'javascript:alert(1)', 'data:text/html,x']) {
+      expect(isInternalPath(href)).toBe(false);
+      expect(mdSpans(`[x](${href})`).some((s) => s.t === 'a' || s.t === 'link')).toBe(false);
+    }
   });
 });

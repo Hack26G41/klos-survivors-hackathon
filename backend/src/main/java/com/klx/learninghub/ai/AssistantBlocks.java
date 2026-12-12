@@ -10,7 +10,7 @@ import java.util.*;
  */
 public final class AssistantBlocks {
     private AssistantBlocks() {}
-    public static final int MAX_ROWS = 8;
+    public static final int MAX_ROWS = 50;
 
     public record Built(List<Map<String, Object>> blocks, List<Map<String, Object>> sources, List<Map<String, Object>> followUps) {
         public static Built empty() { return new Built(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()); }
@@ -124,9 +124,9 @@ public final class AssistantBlocks {
             }
             case "get_my_compliance" -> {
                 Map<String, Object> m = (Map<String, Object>) d; List<Map<String, Object>> l = (List<Map<String, Object>>) m.get("obligations");
-                b.blocks.add(stats(tile("Status", Text.label((String) m.get("status")), (String) m.get("status"))));
+                b.blocks.add(stats(tile("Status", Text.label((String) m.get("status")), (String) m.get("status")), tile("Compliant", m.get("compliant"), "COMPLIANT"), tile("At risk", m.get("atRisk"), "AT_RISK"), tile("Non-compliant", m.get("nonCompliant"), "NON_COMPLIANT")));
                 List<Map<String, Object>> rows = new ArrayList<>(); for (var o : l) rows.add(row("title", o.get("title"), "deadline", o.get("deadline"), "status", o.get("compliance")));
-                if (!rows.isEmpty()) b.blocks.add(table("Your obligations", List.of(col("title", "Obligation", "text"), col("deadline", "Due", "date"), col("status", "Status", "status")), rows, l.size(), base + "/dashboard", "Open dashboard"));
+                if (!rows.isEmpty()) b.blocks.add(table("Your obligations", List.of(col("title", "Obligation", "text"), col("deadline", "Due", "date"), col("status", "Status", "status")), rows, ((Number) m.get("totalObligations")).intValue(), base + "/dashboard", "Open dashboard"));
                 b.sources.add(src("Dashboard", base + "/dashboard")); b.followUps.add(ask("Which mandatory trainings am I missing?"));
             }
             case "get_my_certifications" -> {
@@ -169,6 +169,11 @@ public final class AssistantBlocks {
                 if (!rows.isEmpty()) b.blocks.add(table("Open obligations of " + m.get("name"), List.of(col("title", "Obligation", "text"), col("deadline", "Due", "date"), col("status", "Status", "status")), rows, l.size(), base + (role.equals("MANAGER") ? "/reports/" : "/employees/") + m.get("employeeId"), "Open profile"));
                 b.sources.add(src("Person profile", base + (role.equals("MANAGER") ? "/reports/" : "/employees/") + m.get("employeeId")));
             }
+            case "get_status_reasons" -> {
+                Map<String, Object> m = (Map<String, Object>) d; List<Map<String, Object>> rows = (List<Map<String, Object>>) m.get("items");
+                if (!rows.isEmpty()) b.blocks.add(table("Why this status", List.of(col("title", "Obligation", "text"), col("status", "Status", "status"), col("deadline", "Due", "date"), col("rule", "Rule", "text"), col("source", "Required by", "text"), col("record", "Record", "text")),
+                        rows, ((Number) m.get("total")).longValue(), role.equals("EMPLOYEE") ? base + "/dashboard" : base + (role.equals("MANAGER") ? "/reports/" : "/employees/") + m.get("employeeId"), role.equals("EMPLOYEE") ? "Open dashboard" : "Open profile"));
+            }
             case "get_company_compliance" -> {
                 Map<String, Object> m = (Map<String, Object>) d;
                 b.blocks.add(stats(tile("Employee rate", ((Map<?, ?>) m.get("employeeRate")).get("display") + "%", null), tile("Obligation rate", ((Map<?, ?>) m.get("obligationRate")).get("display") + "%", null)));
@@ -210,6 +215,40 @@ public final class AssistantBlocks {
     }
 
     private static String camel(String k) { return k.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT); }
+
+    private static final Set<String> CELL_WORDS = Set.of("Available", "Has deadlines", "Free", "Completed", "Requested", "Not requested", "No budget");
+
+    /** Titles, headers, tile labels and fixed words in the question's language; figures, names and course titles stay as they are. */
+    public static void localize(Built b, String lang) {
+        if (!"fr".equals(lang) && !"pt".equals(lang)) return;
+        b.blocks().replaceAll(bl -> {
+            Map<String, Object> m = new LinkedHashMap<>(bl);
+            translate(m, "title", lang);
+            each(m, "columns", c -> translate(c, "label", lang));
+            each(m, "tiles", t -> { translate(t, "label", lang); translate(t, "value", lang); });
+            each(m, "rows", row -> row.replaceAll((k, v) -> v instanceof String s && CELL_WORDS.contains(s) ? Msg.f(lang, s) : v));
+            if (m.get("link") instanceof Map<?, ?> link) { Map<String, Object> copy = copy(link); translate(copy, "label", lang); m.put("link", copy); }
+            return m;
+        });
+        b.sources().replaceAll(s -> { Map<String, Object> m = new LinkedHashMap<>(s); translate(m, "label", lang); return m; });
+    }
+    private static Map<String, Object> copy(Map<?, ?> in) { Map<String, Object> m = new LinkedHashMap<>(); in.forEach((k, v) -> m.put(String.valueOf(k), v)); return m; }
+    private static void translate(Map<String, Object> m, String key, String lang) { if (m.get(key) instanceof String s) m.put(key, Msg.f(lang, s)); }
+    private static void each(Map<String, Object> m, String key, java.util.function.Consumer<Map<String, Object>> fn) {
+        if (!(m.get(key) instanceof List<?> l)) return;
+        List<Object> out = new ArrayList<>();
+        for (Object o : l) { if (o instanceof Map<?, ?> in) { Map<String, Object> c = copy(in); fn.accept(c); out.add(c); } else out.add(o); }
+        m.put(key, out);
+    }
+
+    /** Side by side table for "compare A and B", built from the course details that were found. */
+    public static Map<String, Object> comparison(List<Map<String, Object>> courses, String base, boolean withStatus) {
+        List<Map<String, Object>> cols = new ArrayList<>(List.of(col("title", "Course", "text"), col("provider", "Provider", "text"), col("hours", "Hours", "hours"), col("cost", "Cost", "eur"), col("approval", "Approval path", "text")));
+        if (withStatus) cols.add(col("mine", "Your status", "text"));
+        List<Map<String, Object>> rows = courses.stream().map(c -> row("title", c.get("title"), "provider", c.get("provider"), "hours", c.get("durationHours"), "cost", c.get("costEur"), "approval", c.get("approvalPath"),
+                "mine", Boolean.TRUE.equals(c.get("completedByMe")) ? "Completed" : c.get("myRequestId") != null ? "Requested" : "Not requested")).toList();
+        return table("Course comparison", cols, rows, rows.size(), base + "/catalogue", "Open catalogue");
+    }
 
     /** De-duplicate sources and follow-ups, drop a follow-up that repeats the question just asked, and keep at most three. */
     public static void finish(Built b, String question) {

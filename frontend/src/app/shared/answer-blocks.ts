@@ -6,6 +6,7 @@ import { I18n } from '../core/i18n.service';
 import { ActionRef, Block } from '../core/assistant';
 import { label, tone } from '../core/status';
 import { Tx } from '../core/tx.pipe';
+import { Sort, nextSort, sortRows } from '../core/table';
 import { humanizeCode } from '../core/validators';
 import { Badge, Button, Icon } from '../ui';
 
@@ -15,31 +16,31 @@ import { Badge, Button, Icon } from '../ui';
   imports: [Tx, RouterLink, Badge, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @for (b of blocks(); track $index) {
+    @for (b of blocks(); track $index; let bi = $index) {
       @switch (b.type) {
         @case ('stats') {
           <ul class="tiles" [attr.aria-label]="'Key figures' | tx">
             @for (t of $any(b).tiles; track t.label) {
-              <li class="tile"><span class="v">{{ t.value }}</span><span class="l">{{ t.label | tx }}</span></li>
+              <li class="tile"><span class="v">{{ t.value }}</span><span class="l">{{ txl(t.label) }}</span></li>
             }
           </ul>
         }
         @case ('table') {
           <div class="tbl">
-            <p class="cap"><strong>{{ $any(b).title | tx }}</strong>
-              @if ($any(b).total > $any(b).rows.length) { <span class="muted"> · {{ 'Showing {n} of {total}' | tx: { n: $any(b).rows.length, total: $any(b).total } }}</span> }</p>
+            <p class="cap"><strong>{{ txl($any(b).title) }}</strong>
+              @if ($any(b).total > visible(b, bi).length) { <span class="muted"> · {{ txl('Showing {n} of {total}', { n: visible(b, bi).length, total: $any(b).total }) }}</span> }</p>
             <div class="scroll" tabindex="0" role="region" [attr.aria-label]="$any(b).title">
               <table>
-                <thead><tr>@for (c of $any(b).columns; track c.key) { <th scope="col" [class.num]="numeric(c.kind)">{{ c.label | tx }}</th> }</tr></thead>
+                <thead><tr>@for (c of $any(b).columns; track c.key) { <th scope="col" [class.num]="numeric(c.kind)" [attr.aria-sort]="ariaSort(bi, c.key)"><button type="button" class="sort" (click)="sortBy(bi, c.key)">{{ txl(c.label) }}<span aria-hidden="true">{{ arrow(bi, c.key) }}</span></button></th> }</tr></thead>
                 <tbody>
-                  @for (r of $any(b).rows; track $index) {
+                  @for (r of visible(b, bi); track $index) {
                     <tr>@for (c of $any(b).columns; track c.key) {
                       <td [class.num]="numeric(c.kind)">
                         @switch (c.kind) {
-                          @case ('status') { <ui-badge [tone]="tone(r[c.key])">{{ label(r[c.key]) | tx }}</ui-badge> }
+                          @case ('status') { <ui-badge [tone]="tone(r[c.key])">{{ txl(label(r[c.key])) }}</ui-badge> }
                           @case ('date') { @if (r[c.key]) { <span class="pill"><ui-icon name="calendar" [size]="12" />{{ r[c.key] }}</span> } @else { <span class="muted">—</span> } }
                           @case ('link') { @if (r[c.key]?.route) { <a class="cell" [routerLink]="path(r[c.key].route)" [queryParams]="query(r[c.key].route)">{{ r[c.key].text }}</a> } @else { {{ r[c.key]?.text ?? r[c.key] ?? '—' }} } }
-                          @case ('url') { @if (isUrl(r[c.key])) { <a class="cell" [href]="r[c.key]" target="_blank" rel="noopener noreferrer">{{ 'Open course' | tx }} <ui-icon name="external" [size]="12" /></a> } @else { <span class="muted">{{ 'No link' | tx }}</span> } }
+                          @case ('url') { @if (isUrl(r[c.key])) { <a class="cell" [href]="r[c.key]" target="_blank" rel="noopener noreferrer">{{ txl('Open course') }} <ui-icon name="external" [size]="12" /></a> } @else { <span class="muted">{{ 'No link' | tx }}</span> } }
                           @case ('eur') { {{ money(r[c.key]) }} }
                           @case ('hours') { {{ hours(r[c.key]) }} }
                           @default { {{ r[c.key] ?? '—' }} }
@@ -50,19 +51,20 @@ import { Badge, Button, Icon } from '../ui';
                 </tbody>
               </table>
             </div>
-            @if ($any(b).link) { <a class="open" [routerLink]="path($any(b).link.route)" [queryParams]="query($any(b).link.route)">{{ $any(b).link.label | tx }} <ui-icon name="arrowRight" [size]="14" /></a> }
+            @if ($any(b).rows.length > fold) { <button type="button" class="more" [attr.aria-expanded]="open().has(bi)" (click)="toggle(bi)">{{ open().has(bi) ? txl('Show less') : txl('Show all ({n})', { n: $any(b).rows.length }) }}</button> }
+            @if ($any(b).link) { <a class="open" [routerLink]="path($any(b).link.route)" [queryParams]="query($any(b).link.route)">{{ txl($any(b).link.label) }} <ui-icon name="arrowRight" [size]="14" /></a> }
           </div>
         }
         @case ('pills') {
           <ul class="pills">
             @for (p of $any(b).items; track p.label) {
               <li class="pillbig"><ui-icon name="calendar" [size]="16" /><span class="d">{{ p.date }}</span><span>{{ p.label }}</span>
-                @if (p.status) { <ui-badge [tone]="tone(p.status)">{{ label(p.status) | tx }}</ui-badge> }</li>
+                @if (p.status) { <ui-badge [tone]="tone(p.status)">{{ txl(label(p.status)) }}</ui-badge> }</li>
             }
           </ul>
         }
         @case ('chips') {
-          <p class="cap"><strong>{{ $any(b).title | tx }}</strong></p>
+          <p class="cap"><strong>{{ txl($any(b).title) }}</strong></p>
           <ul class="chips">@for (i of $any(b).items; track i) { <li class="chip">{{ i }}</li> }</ul>
         }
       }
@@ -77,6 +79,9 @@ import { Badge, Button, Icon } from '../ui';
     .scroll { overflow: auto; border: 1px solid var(--line); border-radius: 10px; max-width: 100%; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } th { font-weight: 600; color: var(--ink-3); white-space: nowrap; } tr:last-child td { border-bottom: 0; }
+    .sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: inherit; } .sort:hover { color: var(--brand-text); } .sort:focus-visible, .more:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    .more { display: block; background: none; border: 0; padding: 4px 0; margin-top: 4px; font: inherit; font-size: 13px; color: var(--brand-text); cursor: pointer; text-decoration: underline; }
+    td { overflow-wrap: normal; word-break: normal; hyphens: manual; min-width: 7.5em; } td .pill, td ui-badge { white-space: nowrap; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); font-size: 12px; white-space: nowrap; }
     .cell { display: inline-flex; align-items: center; gap: 4px; color: var(--brand-text); white-space: nowrap; }
@@ -89,11 +94,32 @@ import { Badge, Button, Icon } from '../ui';
 })
 export class AnswerBlocks {
   readonly blocks = input.required<Block[]>();
+  /** The language the question was asked in; headers and statuses follow it even when the screen is in another one. */
+  readonly lang = input<'en' | 'fr' | 'pt'>();
   private readonly i18n = inject(I18n);
+  protected txl(text: string, params?: Record<string, string | number>): string {
+    const l = this.lang();
+    return l === 'fr' ? this.i18n.txIn('fr', text, params) : l === 'pt' ? this.i18n.txIn('pt-PT', text, params) : this.i18n.tx(text, params);
+  }
   protected readonly tone = tone;
+  protected readonly fold = 8;
+  protected readonly open = signal<ReadonlySet<number>>(new Set());
+  private readonly sorts = signal<Record<number, Sort>>({});
+  protected toggle(i: number): void { this.open.update((s) => { const n = new Set(s); if (!n.delete(i)) n.add(i); return n; }); }
+  protected sortBy(i: number, key: string): void { this.sorts.update((s) => ({ ...s, [i]: nextSort(s[i], key) })); }
+  protected ariaSort(i: number, key: string): string | null { const s = this.sorts()[i]; return s?.key === key ? (s.dir === 1 ? 'ascending' : 'descending') : null; }
+  protected arrow(i: number, key: string): string { const s = this.sorts()[i]; return s?.key === key ? (s.dir === 1 ? ' ▲' : ' ▼') : ''; }
+  protected visible(b: any, i: number): any[] {
+    const sort = this.sorts()[i];
+    const rows = sortRows(b.rows as Record<string, any>[], sort, b.columns.find((c: any) => c.key === sort?.key)?.kind ?? 'text');
+    return this.open().has(i) ? rows : rows.slice(0, this.fold);
+  }
   protected numeric(kind: string): boolean { return kind === 'number' || kind === 'eur' || kind === 'hours'; }
   protected isUrl(v: unknown): boolean { return typeof v === 'string' && /^https?:\/\//.test(v); }
-  protected money(v: unknown): string { return v === null || v === undefined || v === '' ? '—' : new Intl.NumberFormat(this.i18n.lang(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Number(v)); }
+  protected money(v: unknown): string {
+    if (v === null || v === undefined || v === '') return '—';
+    return Number.isNaN(Number(v)) ? String(v) : new Intl.NumberFormat(this.i18n.lang(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Number(v));   // "No budget" stays words
+  }
   protected hours(v: unknown): string { return v === null || v === undefined || v === '' ? '—' : new Intl.NumberFormat(this.i18n.lang(), { maximumFractionDigits: 1 }).format(Number(v)) + ' h'; }
   protected readonly label = label;
   protected path(route: string): string { return route.split('?')[0]; }
@@ -101,9 +127,10 @@ export class AnswerBlocks {
 }
 
 interface CourseOption { courseId: string; title: string; provider?: string; costEur: number; durationHours: number }
-const WITH_OPTIONS = ['REQUEST_COURSE', 'REMIND_PEOPLE', 'OPEN_VIEW', 'CHOOSE_COURSE'];
+const CHOOSERS = ['CHOOSE_COURSE', 'CHOOSE_ASSIGNMENT'];
+interface DecisionRow { id: string; person: string; title: string; costEur: number | null; zeroCost: boolean }
 const QUICK_REASONS = ['Needed for my current project', 'Required for my role', 'Part of my development plan'];
-interface Preview { payload: Record<string, any>; lines?: { label: string; value: string }[]; button?: string; editable?: boolean; notes?: string[]; preview?: { count: number; willSkip: number; recipients: { name: string; overdue: number }[] } }
+interface Preview { rows?: DecisionRow[]; payload: Record<string, any>; lines?: { label: string; value: string }[]; button?: string; editable?: boolean; notes?: string[]; preview?: { count: number; willSkip: number; recipients: { name: string; overdue: number }[] } }
 
 /** A proposed action. Nothing is written until Confirm; the server runs the same validation, permissions and audit as the normal screens. */
 @Component({
@@ -113,7 +140,7 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
   template: `
     <section class="card" [attr.aria-label]="'Proposed action' | tx">
       <div class="head"><ui-icon name="zap" [size]="16" /><strong>{{ action().title }}</strong>
-        <ui-badge [tone]="state() === 'CONFIRMED' ? 'success' : state() === 'FAILED' ? 'danger' : 'neutral'">{{ stateLabel() | tx }}</ui-badge></div>
+        <ui-badge [tone]="state() === 'CONFIRMED' ? 'success' : state() === 'FAILED' ? 'danger' : 'neutral'">{{ (busy() && pv() && state() === 'PROPOSED' ? 'Working…' : stateLabel()) | tx }}</ui-badge></div>
       @if (state() === 'PROPOSED') {
         <p class="muted">{{ 'I will not change anything until you confirm.' | tx }}</p>
         @if (pv(); as p) {
@@ -122,7 +149,7 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
             <label class="lbl" [for]="'j' + action().id">{{ 'Justification' | tx }}</label>
             <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
           }
-          @if (action().kind === 'CHOOSE_COURSE') {
+          @if (chooser()) {
             <fieldset class="choices">
               <legend class="lbl">{{ 'Which course do you want?' | tx }}</legend>
               @for (o of options(); track o.courseId) {
@@ -133,7 +160,19 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
                 </label>
               }
             </fieldset>
-            <label class="lbl" [for]="'j' + action().id">{{ 'Justification (optional)' | tx }}</label>
+            @if (action().kind === 'CHOOSE_COURSE') {
+              <label class="lbl" [for]="'j' + action().id">{{ 'Justification (optional)' | tx }}</label>
+              <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
+            }
+          }
+          @if (action().kind === 'BULK_DECIDE') {
+            <ul class="decide">
+              @for (r of rows(); track r.id) {
+                <li><label><input type="checkbox" [checked]="picked(r.id)" (change)="toggle(r.id)" />
+                  <span><strong>{{ r.id }}</strong> · {{ r.person }}<br /><span class="muted">{{ r.title }} · {{ r.zeroCost ? ('Free' | tx) : (r.costEur + ' €') }}</span></span></label></li>
+              }
+            </ul>
+            <label class="lbl" [for]="'j' + action().id">{{ 'Reason (needed to reject)' | tx }}</label>
             <textarea [id]="'j' + action().id" class="ta" rows="2" maxlength="1000" [value]="just()" (input)="just.set($any($event.target).value)"></textarea>
           }
           @if (p.lines?.length) {
@@ -153,11 +192,16 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
           }
           @for (n of p.notes ?? []; track n) { <p class="muted">{{ n | tx }}</p> }
         }
-        @if (action().kind === 'CHOOSE_COURSE' && !chosen() && pv()) { <p class="muted">{{ 'Pick a course to enable Submit.' | tx }}</p> }
+        @if (chooser() && !chosen() && pv()) { <p class="muted">{{ 'Pick a course to enable Submit.' | tx }}</p> }
         @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
         <div class="row">
-          @if (!pv() && action().kind !== 'OPEN_VIEW' && action().kind !== 'CHOOSE_COURSE') { <button ui-button size="sm" variant="soft" type="button" [disabled]="busy()" (click)="load()">{{ 'Preview' | tx }}</button> }
-          <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || (!pv() && action().kind !== 'OPEN_VIEW') || (action().kind === 'CHOOSE_COURSE' && !chosen())" (click)="confirm()">{{ (pv()?.button ?? confirmLabel()) | tx }}</button>
+          @if (!pv() && error() && action().kind !== 'OPEN_VIEW') { <button ui-button size="sm" variant="soft" type="button" [disabled]="busy()" (click)="load()">{{ 'Try again' | tx }}</button> }
+          @if (action().kind === 'BULK_DECIDE') {
+            <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || !approvable().length" (click)="decide('APPROVED')">{{ 'Approve selected ({n})' | tx: { n: approvable().length } }}</button>
+            <button ui-button size="sm" variant="soft" type="button" [disabled]="busy() || !ticked().length || just().trim().length < 3" (click)="decide('REJECTED')">{{ 'Reject selected ({n})' | tx: { n: ticked().length } }}</button>
+          } @else {
+          <button ui-button size="sm" variant="primary" type="button" [disabled]="busy() || (!pv() && action().kind !== 'OPEN_VIEW') || (chooser() && !chosen())" (click)="confirm()">{{ (pv()?.button ?? confirmLabel()) | tx }}</button>
+          }
           <button ui-button size="sm" variant="ghost" type="button" [disabled]="busy()" (click)="dismiss()">{{ 'Dismiss' | tx }}</button>
         </div>
       } @else if (state() === 'CONFIRMED') {
@@ -166,6 +210,7 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
           @else if (action().kind === 'APPROVE_REQUEST') { {{ 'Request {id} was approved.' | tx: { id: result()['requestId'] } }} }
           @else if (action().kind === 'REJECT_REQUEST') { {{ 'Request {id} was rejected.' | tx: { id: result()['requestId'] } }} }
           @else if (result()['approved'] !== undefined) { {{ '{n} approved, {failed} not approved.' | tx: { n: result()['approved'], failed: result()['failed'] } }} }
+          @else if (result()['rejected'] !== undefined) { {{ '{n} rejected, {failed} not rejected.' | tx: { n: result()['rejected'], failed: result()['failed'] } }} }
           @else if (result()['created'] !== undefined) { {{ '{n} assignment(s) created.' | tx: { n: result()['created'] } }} }
           @else if (result()['requestId'] && result()['title']) { {{ 'Your request for “{title}” was submitted to your manager.' | tx: { title: result()['title'] } }} }
           @else if (result()['requestId']) { {{ 'Request {id} was submitted to your manager.' | tx: { id: result()['requestId'] } }} }
@@ -177,7 +222,7 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
       } @else if (state() === 'RESOLVED') {
         <p class="muted">{{ result()['note'] }}</p>
         @if (link(); as r) { <a class="go" [routerLink]="path(r)">{{ 'Open' | tx }} <ui-icon name="arrowRight" [size]="14" /></a> }
-      } @else if (state() === 'FAILED') { <p class="err">{{ error() || ('This action could not be completed.' | tx) }}</p>
+      } @else if (state() === 'FAILED') { <p class="err">{{ error() || result()['message'] || ('This action could not be completed.' | tx) }}</p>
         @if (link(); as r) { <a class="go" [routerLink]="path(r)">{{ 'Open' | tx }} <ui-icon name="arrowRight" [size]="14" /></a> }
       }
     </section>
@@ -190,6 +235,7 @@ interface Preview { payload: Record<string, any>; lines?: { label: string; value
     .lbl { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; } .ta { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--surface); color: inherit; font: inherit; }
     .names { margin: 4px 0; padding-left: 18px; font-size: 13px; }
     .quick { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .go { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--brand-text); } .kv dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .decide { list-style: none; margin: 6px 0; padding: 0; max-height: 260px; overflow: auto; font-size: 13px; } .decide li { border-top: 1px solid var(--line); } .decide label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; cursor: pointer; } .decide input { margin-top: 3px; }
     .choices { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
     .choice { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
     .choice.on { border-color: var(--brand); background: var(--brand-soft); }
@@ -207,11 +253,23 @@ export class ActionCard implements OnInit {
   protected readonly error = signal('');
   protected readonly local = signal<Partial<ActionRef>>({});
   protected readonly chosen = signal<string | null>(null);
+  protected chooser = () => CHOOSERS.includes(this.action().kind);
   protected options = (): CourseOption[] => (this.pv()?.payload['options'] ?? []) as CourseOption[];
   protected confirmLabel = () => (this.action().kind === 'OPEN_VIEW' ? 'Open' : this.action().kind === 'CHOOSE_COURSE' ? 'Submit request' : 'Confirm');
 
-  /** A course choice is only useful with its options on screen, so they load straight away instead of behind Preview. */
-  ngOnInit(): void { if ((this.action().kind === 'CHOOSE_COURSE' || !WITH_OPTIONS.includes(this.action().kind)) && this.action().status === 'PROPOSED') this.load(); }
+  /** Rows the person unticked on a decision card; every listed request starts ticked. */
+  private readonly unticked = signal<ReadonlySet<string>>(new Set());
+  protected rows = (): DecisionRow[] => this.pv()?.rows ?? [];
+  protected picked = (id: string): boolean => !this.unticked().has(id);
+  protected toggle(id: string): void { this.unticked.update((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; }); }
+  protected ticked = () => this.rows().filter((r) => this.picked(r.id));
+  protected approvable = () => this.ticked().filter((r) => r.zeroCost);
+  protected decide(decision: 'APPROVED' | 'REJECTED'): void {
+    this.send({ decision, requestIds: (decision === 'APPROVED' ? this.approvable() : this.ticked()).map((r) => r.id), justification: this.just() });
+  }
+
+  /** What will happen is shown as soon as the card appears, so it has one primary button: the one that does it. */
+  ngOnInit(): void { if (this.action().kind !== 'OPEN_VIEW' && this.action().status === 'PROPOSED') this.load(); }
   protected link = (): string | null => (typeof this.result()['route'] === 'string' ? this.result()['route'] : null);
   protected path(route: string): string { return route.split('?')[0]; }
   protected state = () => (this.local().status ?? this.action().status);
@@ -226,9 +284,11 @@ export class ActionCard implements OnInit {
     });
   }
   protected confirm(): void {
-    this.busy.set(true); this.error.set('');
     const kind = this.action().kind;
-    const body = kind === 'CHOOSE_COURSE' ? { courseId: this.chosen(), justification: this.just() } : kind === 'REQUEST_COURSE' || this.pv()?.editable ? { justification: this.just() } : {};
+    this.send(this.chooser() ? { courseId: this.chosen(), justification: this.just() } : kind === 'REQUEST_COURSE' || this.pv()?.editable ? { justification: this.just() } : {});
+  }
+  private send(body: Record<string, unknown>): void {
+    this.busy.set(true); this.error.set('');
     this.api.post<{ status: ActionRef['status']; result: Record<string, unknown> }>(`/assistant/actions/${this.action().id}/confirm`, body).subscribe({
       next: (r) => {
         this.local.set({ status: 'CONFIRMED', result: r.result }); this.busy.set(false); this.changed.emit({ ...this.action(), status: 'CONFIRMED', result: r.result });

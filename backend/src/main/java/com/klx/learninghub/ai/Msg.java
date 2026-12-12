@@ -14,6 +14,61 @@ public final class Msg {
     private static void m(String key, String fr, String pt) { T.put(key, new String[]{fr, pt}); }
 
     static {
+        m("assign.date", "Une affectation obligatoire nécessite une date cible. Redemandez avec une date, par exemple « assign {0} as mandatory by {1} ».", "Uma atribuição obrigatória precisa de uma data-limite. Volte a pedir com uma data, por exemplo «assign {0} as mandatory by {1}».");
+        m("assign.nobody", "Il ne reste personne à qui affecter « {0} ».", "Não resta ninguém a quem atribuir «{0}».");
+        m("assign.nocourse", "Je ne trouve aucun cours actif pour « {0} ». Les plus proches : {1}. Lequel affecter ?", "Não encontro nenhum curso ativo para «{0}». Os mais próximos: {1}. Qual devo atribuir?");
+        m("assign.ready", "Je peux affecter « {0} » ({1}) à {2} personne(s).", "Posso atribuir «{0}» ({1}) a {2} pessoa(s).");
+        m("assign.skipped", "{0} l'ont déjà ou l'ont terminé : {1}.", "{0} já o têm ou concluíram: {1}.");
+        m("assign.title", "Affecter « {0} » à {1} personne(s)", "Atribuir «{0}» a {1} pessoa(s)");
+        m("atrisk", "élément(s) à risque", "item(ns) em risco");
+        m("bulk.excluded", "{0} demande(s) payante(s) ne sont pas incluses ; décidez-les une par une.", "{0} pedido(s) pagos não estão incluídos; decida-os um a um.");
+        m("bulk.ready", "{0} demande(s) à coût zéro peuvent être approuvées ensemble : {1}.", "{0} pedido(s) sem custo podem ser aprovados em conjunto: {1}.");
+        m("bulk.title", "Approuver {0} demande(s) à coût zéro", "Aprovar {0} pedido(s) sem custo");
+        m("cert.expiredsummary", "Vous avez {0} certification(s) enregistrée(s) ; expirée(s) : {1}.", "Tem {0} certificação(ões) registada(s); expirada(s): {1}.");
+        m("confirm.below", "Confirmez ci-dessous.", "Confirme abaixo.");
+        m("create.exists", "Un cours actif nommé « {0} » existe déjà ({1}).", "Já existe um curso ativo chamado «{0}» ({1}).");
+        m("create.missing", "Pour ajouter un cours, il me manque : {0}. Par exemple : add course \"Kubernetes Basics\", provider LinkedIn, category IT, 6 hours, 0 €, https://example.org/course.", "Para adicionar um curso ainda preciso de: {0}. Por exemplo: add course \"Kubernetes Basics\", provider LinkedIn, category IT, 6 hours, 0 €, https://example.org/course.");
+        m("create.ready", "Voici le cours tel que je l'ai compris. Vérifiez les champs et confirmez ci-dessous.", "Eis o curso tal como o entendi. Verifique os campos e confirme abaixo.");
+        m("create.title", "Créer le cours « {0} »", "Criar o curso «{0}»");
+        m("decide.notqueue", "{0} n'attend pas votre décision (déjà décidée, à une autre étape ou hors de votre périmètre).", "{0} não aguarda a sua decisão (já decidido, noutra etapa ou fora do seu âmbito).");
+        m("decide.which", "De quelle demande parlez-vous ? En attente de vous : {0}.", "A que pedido se refere? A aguardar por si: {0}.");
+        m("delegate.ask", "Dites-moi à qui et jusqu'à quand en une phrase, par exemple « delegate my approvals to {0} until {1} ». Managers possibles : {2}.", "Diga-me a quem e até quando numa frase, por exemplo «delegate my approvals to {0} until {1}». Gestores disponíveis: {2}.");
+        m("delegate.nobody", "Personne d'autre n'a le rôle Manager : il n'y a personne à qui déléguer.", "Mais ninguém tem o perfil Gestor, por isso não há a quem delegar.");
+        m("delegate.overlap", "Vous avez déjà une délégation sur cette période. Révoquez-la d'abord sur l'écran Délégations.", "Já tem uma delegação neste período. Revogue-a primeiro no ecrã Delegações.");
+        m("delegate.past", "{0} est dans le passé. Donnez une date à partir d'aujourd'hui.", "{0} está no passado. Indique uma data a partir de hoje.");
+        m("delegate.ready", "{0} déciderait vos validations du {1} au {2}. Confirmez ci-dessous.", "{0} decidiria as suas aprovações de {1} a {2}. Confirme abaixo.");
+        m("delegate.title", "Déléguer les validations à {0}", "Delegar aprovações em {0}");
+        m("export.where", "Je ne crée pas de fichiers dans le chat ; l'export CSV est sur l'écran ci-dessous.", "Não crio ficheiros no chat; a exportação CSV está no ecrã abaixo.");
+        m("mandatory", "élément(s) obligatoire(s)", "item(ns) obrigatório(s)");
+        m("nodata", "Je n'ai pas trouvé de données auxquelles vous avez accès pour cela. Essayez une des suggestions ci-dessous.", "Não encontrei dados a que tenha acesso para isso. Experimente uma das sugestões abaixo.");
+        m("offtopic.try", "Voici ce avec quoi je peux aider.", "Eis em que posso ajudar.");
+        m("offtopic.EMPLOYEE", "Je réponds uniquement aux questions sur votre formation et votre conformité.", "Só respondo a perguntas sobre a sua formação e conformidade.");
+        m("offtopic.MANAGER", "Je réponds uniquement aux questions sur la formation de votre équipe et la vôtre.", "Só respondo a perguntas sobre a sua formação e a da sua equipa.");
+        m("offtopic.TRAINING", "Je réponds uniquement aux questions sur la formation et la conformité.", "Só respondo a perguntas sobre formação e conformidade.");
+        m("offtopic.FINANCE", "Je réponds uniquement aux questions sur les validations, budgets et dépenses de formation.", "Só respondo a perguntas sobre aprovações, orçamentos e despesas de formação.");
+        m("scope.MANAGER", "Je ne peux montrer que vous et vos collaborateurs directs, pas les personnes ou unités hors de votre équipe. Voici votre équipe :", "Só posso mostrar-lhe a si e aos seus subordinados diretos, não pessoas ou unidades fora da sua equipa. Eis a sua equipa:");
+        m("scope.EMPLOYEE", "Je ne peux montrer que vos propres données de formation, pas celles d'autres personnes. Voici les vôtres :", "Só posso mostrar os seus próprios dados de formação, não os de outras pessoas. Eis os seus:");
+        m("scope.TRAINING", "Je ne peux pas montrer cela. Voici la vue de l'entreprise :", "Não posso mostrar isso. Eis a vista da empresa:");
+        m("plan.title", "Demander les {0} cours", "Pedir os {0} cursos");
+        m("reject.reason", "Quel est le motif du refus de {0} ? Écrivez-le et je préparerai la confirmation.", "Qual é o motivo para rejeitar {0}? Escreva-o e preparo a confirmação.");
+        m("reject.title", "Refuser {0}", "Rejeitar {0}");
+        m("approve.title", "Approuver {0}", "Aprovar {0}");
+        m("remind.exists", "Vous avez déjà un rappel pour « {0} » le {1}.", "Já tem um lembrete para «{0}» em {1}.");
+        m("remind.nodeadline", "Vous n'avez aucune échéance datée à venir à rappeler.", "Não tem nenhum prazo futuro para lembrar.");
+        m("remind.ready", "« {0} » est due le {1}. Je peux vous le rappeler le {2}. Confirmez ci-dessous.", "«{0}» tem prazo em {1}. Posso lembrá-lo em {2}. Confirme abaixo.");
+        m("remind.title", "Me le rappeler le {0}", "Lembrar-me em {0}");
+        m("remindbu.none", "Personne à {0} n'a de formation en retard.", "Ninguém em {0} tem formação em atraso.");
+        m("remindbu.ready", "{0} personne(s) de {1} ont des formations en retard. Confirmez ci-dessous pour les relancer.", "{0} pessoa(s) de {1} têm formação em atraso. Confirme abaixo para as lembrar.");
+        m("report.once", "La planification mensuelle n'est pas encore disponible ; je peux l'envoyer une fois maintenant.", "O agendamento mensal ainda não está disponível; posso enviar uma vez agora.");
+        m("report.title", "M'envoyer ce résumé de conformité", "Enviar-me este resumo de conformidade");
+        m("request", "demande(s)", "pedido(s)");
+        m("role.missing", "Votre compte n'a pas le rôle {0} : je ne peux répondre qu'en tant que {1}.", "A sua conta não tem o perfil {0}, por isso só posso responder como {1}.");
+        m("role.switch", "Cela relève du rôle {0}. Changez ci-dessous ; une nouvelle conversation commence pour ne jamais mélanger les périmètres.", "Isso pertence ao perfil {0}. Mude abaixo; começa uma nova conversa para nunca misturar âmbitos.");
+        m("role.title", "Passer au rôle {0}", "Mudar para o perfil {0}");
+        m("withdraw.nothing", "Vous n'avez aucune demande en attente à annuler.", "Não tem nenhum pedido pendente para cancelar.");
+        m("withdraw.several", "{0} demandes en attente correspondent. Confirmez celle à annuler.", "Há {0} pedidos pendentes que correspondem. Confirme o que quer cancelar.");
+        m("withdraw.title", "Annuler {0}", "Cancelar {0}");
+        m("withdraw.which", "Je n'ai pas trouvé de correspondance. Vos demandes en attente : {0}. Laquelle annuler ?", "Não encontrei correspondência. Os seus pedidos pendentes: {0}. Qual devo cancelar?");
         m("req.none", "Vous n'avez encore aucune demande de formation.", "Ainda não tem pedidos de formação.");
         m("req.notfound", "Je ne trouve pas {0} parmi vos demandes.", "Não encontro {0} entre os seus pedidos.");
         m("req.waiting", "Vous avez {0} en attente : {1}.", "Tem {0} a aguardar: {1}.");
@@ -90,6 +145,14 @@ public final class Msg {
         String s = en;
         String[] tr = T.get(key);
         if (tr != null) { if ("fr".equals(lang)) s = tr[0]; else if ("pt".equals(lang)) s = tr[1]; }
+        for (int i = 0; i < args.length; i++) s = s.replace("{" + i + "}", String.valueOf(args[i]));
+        return s;
+    }
+
+    /** The English sentence is the key: {@link Phrases} holds the French and Portuguese. Placeholders are {0}, {1}... */
+    public static String f(String lang, String en, Object... args) {
+        String s = en;
+        if ("fr".equals(lang) || "pt".equals(lang)) { String[] t = Phrases.P.get(en); if (t != null) s = t["fr".equals(lang) ? 0 : 1]; }
         for (int i = 0; i < args.length; i++) s = s.replace("{" + i + "}", String.valueOf(args[i]));
         return s;
     }

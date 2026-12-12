@@ -44,7 +44,7 @@ public class Actions {
         Outcome add(String s) { extra = extra == null ? s : extra + " " + s; return this; }
     }
 
-    static final Set<String> OWN_KINDS = Set.of("WITHDRAW_REQUEST", "APPROVE_REQUEST", "REJECT_REQUEST", "BULK_APPROVE", "ASSIGN_COURSE", "DELEGATE", "SWITCH_ROLE", "SET_REMINDER", "REQUEST_PLAN", "REQUEST_RENEWAL", "CREATE_COURSE", "SEND_REPORT");
+    static final Set<String> OWN_KINDS = Set.of("WITHDRAW_REQUEST", "APPROVE_REQUEST", "REJECT_REQUEST", "BULK_APPROVE", "BULK_DECIDE", "ASSIGN_COURSE", "CHOOSE_ASSIGNMENT", "DELEGATE", "SWITCH_ROLE", "SET_REMINDER", "REQUEST_PLAN", "REQUEST_RENEWAL", "CREATE_COURSE", "SEND_REPORT");
 
     /** A request that still counts: rejected and withdrawn requests may be submitted again. */
     public static boolean counts(String state) { return !"REJECTED".equals(state) && !"WITHDRAWN".equals(state); }
@@ -77,11 +77,16 @@ public class Actions {
             case "WITHDRAW" -> withdraw(c, p, results, o);
             case "APPROVE", "REJECT" -> decide(c, p, results, o);
             case "BULK_APPROVE" -> bulk(c, p, results, o);
+            case "APPROVALS" -> queue(p, results, o);
+            case "WEEK" -> {
+                if (!c.is("EMPLOYEE")) queue(p, results, o);
+                else o.followUps.add(ask("Remind me 1 day before my next deadline"));
+            }
             case "ASSIGN" -> assign(c, p, question, mention, o);
             case "DELEGATE" -> delegate(c, question, o);
             case "SET_REMINDER" -> remindMe(c, p, o);
             case "GOAL_PLAN" -> goal(c, p, results, o);
-            case "CERTS" -> renewal(c, o);
+            case "CERTS" -> renewal(c, p.lang(), o);
             case "CREATE_COURSE" -> createCourse(p, question, o);
             case "SEND_REPORT" -> report(c, p, results, o);
             case "REMIND_BU" -> remindBu(c, p, o);
@@ -167,11 +172,27 @@ public class Actions {
         o.say(Msg.t(lang, "bulk.ready", "{0} zero-cost request(s) can be approved together: {1}.", zids.size(), String.join(", ", zids)) + excluded + " " + Msg.t(lang, "confirm.below", "Confirm below."));
     }
 
+    /** The waiting list: one row when the question points at it ("and the first one?"), else one card to decide several together. */
+    private void queue(Understand.Parsed p, Map<String, ToolResult> results, Outcome o) {
+        String lang = p.lang();
+        List<Map<String, Object>> queue = items(results, "get_pending_approvals");
+        List<String> ids = strings(p.args().get("requestIds"));
+        if (p.args().containsKey("requestIds")) {
+            queue.stream().filter(m -> ids.contains(String.valueOf(m.get("id")))).findFirst().ifPresent(m -> o.say(m.get("id") + ": " + m.get("courseTitle") + " (" + m.get("employeeName") + ", "
+                    + eur(new BigDecimal(String.valueOf(m.get("costEur") == null ? 0 : m.get("costEur")))) + ")."));
+            return;
+        }
+        if (queue.size() < 2) return;
+        List<Map<String, Object>> rows = queue.stream().limit(25).map(m -> map("id", m.get("id"), "person", m.get("employeeName"), "title", m.get("courseTitle"), "costEur", m.get("costEur"), "zeroCost", Boolean.TRUE.equals(m.get("zeroCost")), "version", m.get("version"))).toList();
+        o.actions.add(card("BULK_DECIDE", Msg.f(lang, "Approve or reject {0} request(s)", rows.size()), map("requestIds", rows.stream().map(r -> String.valueOf(r.get("id"))).toList(), "rows", rows)));
+    }
+
     private void assign(Caller c, Understand.Parsed p, String question, UUID mention, Outcome o) {
         String lang = p.lang(); Snapshot s = data.get(); String topic = p.arg("topic") == null ? "" : p.arg("topic");
         List<UUID> team = new ArrayList<>(scope.activeVisible(c));
         List<UUID> named = mention != null ? List.of(mention) : team.stream().filter(id -> mentionsName(question, s.emp(id).name())).toList();
         for (UUID id : named) for (String w : CatalogueSearch.words(s.emp(id).name())) topic = (" " + topic + " ").replace(" " + w + " ", " ").strip();
+        String subject = topic;
         List<Course> found = CatalogueSearch.rank(s.courses.values().stream().filter(Course::orderable).toList(), topic);
         if (found.isEmpty()) {
             var near = ExtraTools.closest(s, topic);
@@ -179,17 +200,31 @@ public class Actions {
             near.forEach(k -> o.followUps.add(ask("Assign “" + k.title() + "” to my team")));
             return;
         }
-        Course course = found.get(0);
+        String asked = Lang.norm(question);
+        Course exact = found.stream().filter(k -> asked.contains(Lang.norm(k.title())) || Lang.norm(subject).equals(Lang.norm(k.title()))).max(Comparator.comparingInt(k -> k.title().length())).orElse(null);
+        Course course = exact != null ? exact : found.get(0);
         boolean mandatory = Lang.norm(question).matches(".*\\b(mandatory|obligatoire|obrigatorio|obrigatoria)\\b.*");
         LocalDate due = Understand.dateOf(Lang.norm(question), s.config.referenceDate());
         if (mandatory && due == null) { o.say(Msg.t(lang, "assign.date", "A mandatory assignment needs a target date. Ask again with a date, for example “assign {0} as mandatory by {1}”.", "“" + course.title() + "”", s.config.referenceDate().plusDays(30))); return; }
         String type = mandatory ? "MANDATORY" : "RECOMMENDED";
         List<UUID> targets = named.isEmpty() ? team : named;
+        java.util.function.BiPredicate<UUID, Course> has = (id, k) -> s.activities.stream().anyMatch(x -> id.equals(x.employeeId()) && k.courseId().equals(x.courseId()) && x.completed())
+                || jdbc.queryForObject("select count(*) from training_assignment where employee_id = ? and course_id = ? and type = ? and state = 'ACTIVE'", Integer.class, id, k.courseId(), type) > 0;
+        if (exact == null && found.size() > 1) {   // only courses that someone still lacks are worth choosing
+            List<Course> useful = found.stream().filter(k -> targets.stream().anyMatch(id -> !has.test(id, k))).toList();
+            if (!useful.isEmpty()) { found = useful; course = useful.get(0); }
+        }
+        if (exact == null && found.size() > 1) {   // several courses fit the words: the person picks, the assistant does not
+            List<Map<String, Object>> options = found.stream().limit(AssistantService.MAX_COURSE_CHOICES).map(k -> map("courseId", k.courseId(), "title", k.title(), "provider", k.provider(),
+                    "costEur", k.cost() == null ? BigDecimal.ZERO : k.cost(), "durationHours", k.hours() == null ? BigDecimal.ZERO : k.hours().setScale(2, java.math.RoundingMode.HALF_UP))).toList();
+            o.actions.add(card("CHOOSE_ASSIGNMENT", Msg.f(lang, "Choose the course to assign to {0} person(s)", targets.size()),
+                    map("options", options, "type", type, "targetDate", mandatory ? due.toString() : null, "employeeIds", targets.stream().map(UUID::toString).toList(), "names", targets.stream().map(id -> s.emp(id).name()).toList())));
+            o.say(Msg.f(lang, "{0} courses match “{1}”. Choose the one to assign below; nothing is assigned until you confirm.", found.size(), subject));
+            return;
+        }
         List<UUID> open = new ArrayList<>(); List<String> skipped = new ArrayList<>();
         for (UUID id : targets) {
-            boolean has = s.activities.stream().anyMatch(a -> id.equals(a.employeeId()) && course.courseId().equals(a.courseId()) && a.completed())
-                    || jdbc.queryForObject("select count(*) from training_assignment where employee_id = ? and course_id = ? and type = ? and state = 'ACTIVE'", Integer.class, id, course.courseId(), type) > 0;
-            if (has) skipped.add(s.emp(id).name()); else open.add(id);
+            if (has.test(id, course)) skipped.add(s.emp(id).name()); else open.add(id);
         }
         String skip = skipped.isEmpty() ? "" : " " + Msg.t(lang, "assign.skipped", "{0} already have it or completed it: {1}.", skipped.size(), skipped.stream().limit(5).collect(Collectors.joining(", ")));
         if (open.isEmpty()) { o.say(Msg.t(lang, "assign.nobody", "Nobody is left to assign “{0}” to.", course.title()) + skip); return; }
@@ -231,13 +266,26 @@ public class Actions {
         int days = p.args().get("daysBefore") instanceof Integer i ? i : 7;
         var next = engine.compute(s).byEmployeeObl().getOrDefault(c.employeeId(), List.of()).stream().filter(x -> !"COMPLETED".equals(x.trainingStatus()) && x.deadline() != null && x.deadline().isAfter(ref)).min(Comparator.comparing(Obligation::deadline)).orElse(null);
         if (next == null) { o.say(Msg.t(lang, "remind.nodeadline", "You have no upcoming dated deadline to be reminded of.")); return; }
+        List<LocalDate> set = jdbc.queryForList("select remind_on from personal_reminder where employee_id = ? and obligation_key = ? and delivered_at is null order by remind_on", java.sql.Date.class, c.employeeId(), next.key())
+                .stream().map(java.sql.Date::toLocalDate).toList();
         LocalDate on = next.deadline().minusDays(days);
-        if (!on.isAfter(ref)) on = ref.plusDays(1);
-        if (on.isAfter(next.deadline())) on = next.deadline();
-        Integer has = jdbc.queryForObject("select count(*) from personal_reminder where employee_id = ? and obligation_key = ? and remind_on = ?", Integer.class, c.employeeId(), next.key(), on);
-        if (has != null && has > 0) { o.say(Msg.t(lang, "remind.exists", "You already have a reminder for “{0}” on {1}.", next.title(), on)); return; }
-        o.actions.add(card("SET_REMINDER", Msg.t(lang, "remind.title", "Remind me on {0}", on), map("obligationKey", next.key(), "title", next.title(), "deadline", next.deadline().toString(), "remindOn", on.toString())));
-        o.say(Msg.t(lang, "remind.ready", "“{0}” is due on {1}. I can remind you on {2}. Confirm below.", next.title(), next.deadline(), on));
+        if (!on.isAfter(ref)) {   // never pick another date silently
+            List<LocalDate> choices = java.util.stream.Stream.of(ref.plusDays(1), next.deadline().minusDays(1), next.deadline()).filter(d -> d.isAfter(ref) && !d.isAfter(next.deadline()) && !set.contains(d)).distinct().limit(3).toList();
+            if (choices.isEmpty()) { o.say(Msg.f(lang, "{0} days before “{1}” (due {2}) was {3}, which has passed, and there is no later date left to offer.", days, next.title(), next.deadline(), on)); return; }
+            o.say(Msg.f(lang, "{0} days before “{1}” (due {2}) was {3}, which has passed. Choose another date below.", days, next.title(), next.deadline(), on)
+                    + (set.isEmpty() ? "" : " " + Msg.f(lang, "You already have a reminder on {0}.", set.get(0))));
+            for (LocalDate d : choices) o.actions.add(reminderCard(lang, next, d, !set.isEmpty()));
+            return;
+        }
+        if (set.contains(on)) { o.say(Msg.t(lang, "remind.exists", "You already have a reminder for “{0}” on {1}.", next.title(), on)); return; }
+        o.actions.add(reminderCard(lang, next, on, !set.isEmpty()));
+        o.say(set.isEmpty() ? Msg.t(lang, "remind.ready", "“{0}” is due on {1}. I can remind you on {2}. Confirm below.", next.title(), next.deadline(), on)
+                : Msg.f(lang, "You already have a reminder for “{0}” on {1}. I can move it to {2}. Confirm below.", next.title(), set.get(0), on));
+    }
+
+    private static Map<String, Object> reminderCard(String lang, Obligation next, LocalDate on, boolean move) {
+        return card("SET_REMINDER", move ? Msg.f(lang, "Move my reminder to {0}", on) : Msg.t(lang, "remind.title", "Remind me on {0}", on),
+                map("obligationKey", next.key(), "title", next.title(), "deadline", next.deadline().toString(), "remindOn", on.toString(), "replace", move));
     }
 
     @SuppressWarnings("unchecked")
@@ -249,16 +297,16 @@ public class Actions {
                 map("courseIds", courses.stream().map(k -> String.valueOf(k.get("id"))).toList(), "names", courses.stream().map(k -> String.valueOf(k.get("title"))).toList(), "totalCostEur", m.get("totalCostEur"), "topic", p.arg("topic"))));
     }
 
-    private void renewal(Caller c, Outcome o) {
+    private void renewal(Caller c, String lang, Outcome o) {
         Snapshot s = data.get(); LocalDate ref = s.config.referenceDate();
         for (Cert k : s.certs.stream().filter(k -> k.employeeId().equals(c.employeeId()) && k.expires() != null && k.expires().isBefore(ref)).toList()) {
             if (s.certs.stream().anyMatch(n -> k.certId().equals(n.renews()))) continue;
             if (openRenewal(c, k.certId()) != null) continue;
             BigDecimal cost = jdbc.queryForObject("select coalesce(cost_eur, 0) from certification where cert_id = ?", BigDecimal.class, k.certId());
-            o.actions.add(card("REQUEST_RENEWAL", "Request renewal of “" + k.name() + "”", map("certificationId", k.certId(), "title", k.name(), "expired", k.expires().toString(), "costEur", cost)));
+            o.actions.add(card("REQUEST_RENEWAL", Msg.f(lang, "Request renewal of “{0}”", k.name()), map("certificationId", k.certId(), "title", k.name(), "expired", k.expires().toString(), "costEur", cost)));
             if (o.actions.size() == 3) break;
         }
-        if (!o.actions.isEmpty()) o.add("I can submit a renewal request for you; confirm below.");
+        if (!o.actions.isEmpty()) o.add(Msg.f(lang, "I can submit a renewal request for you; confirm below."));
     }
 
     private String openRenewal(Caller c, String certId) {
@@ -304,9 +352,11 @@ public class Actions {
         Snapshot s = data.get();
         Object raw = reminders.bulk(c, new ReminderController.BulkBody("PREVIEW", List.of())).get("recipients");
         @SuppressWarnings("unchecked") List<Map<String, Object>> all = (List<Map<String, Object>>) raw;
-        List<Map<String, Object>> mine = all.stream().filter(m -> bu.equalsIgnoreCase(String.valueOf(m.get("bu")))).toList();
+        List<Map<String, Object>> unit = all.stream().filter(m -> bu.equalsIgnoreCase(String.valueOf(m.get("bu")))).toList();
+        List<Map<String, Object>> mine = unit.stream().filter(m -> !Boolean.TRUE.equals(m.get("alreadyToday"))).toList();
+        if (mine.isEmpty() && !unit.isEmpty()) { o.say(Msg.f(lang, "{0} person(s) were just reminded, inside the reminder interval, so I am not offering to remind them again.", unit.size())); return; }
         if (mine.isEmpty()) { o.say(Msg.t(lang, "remindbu.none", "Nobody in {0} has overdue training.", bu)); return; }
-        o.actions.add(card("REMIND_PEOPLE", "Remind " + Text.plural(mine.size(), "person", "people") + " in " + bu,
+        o.actions.add(card("REMIND_PEOPLE", Msg.f(lang, "Remind {0} person(s) in {1}", mine.size(), bu),
                 map("employeeIds", mine.stream().map(m -> String.valueOf(m.get("employeeId"))).toList(), "names", mine.stream().map(m -> m.get("name")).toList())));
         o.say(Msg.t(lang, "remindbu.ready", "{0} person(s) in {1} have overdue training. Confirm below to remind them.", mine.size(), bu));
     }
@@ -322,6 +372,8 @@ public class Actions {
                 else button = "Approve";
             }
             case "BULK_APPROVE" -> { line(lines, "Requests", String.join(", ", strings(pl.get("names")))); button = "Approve all"; notesOut.add("Only zero-cost requests are included."); }
+            case "BULK_DECIDE" -> { button = "Approve selected"; notesOut.add("Only zero-cost requests can be approved together; decide paid ones one by one."); notesOut.add("The person is told the reason. A rejection is final."); }
+            case "CHOOSE_ASSIGNMENT" -> { line(lines, "Type", String.valueOf(pl.get("type")).toLowerCase(Locale.ROOT)); if (pl.get("targetDate") != null) line(lines, "Due", pl.get("targetDate")); line(lines, "People", String.join(", ", strings(pl.get("names")))); button = "Assign"; }
             case "ASSIGN_COURSE" -> { line(lines, "Course", pl.get("title")); line(lines, "Type", String.valueOf(pl.get("type")).toLowerCase(Locale.ROOT)); if (pl.get("targetDate") != null) line(lines, "Due", pl.get("targetDate")); line(lines, "People", String.join(", ", strings(pl.get("names")))); button = "Assign"; }
             case "DELEGATE" -> { line(lines, "Delegate", pl.get("name")); line(lines, "From", pl.get("from")); line(lines, "To", pl.get("to")); button = "Delegate"; }
             case "SWITCH_ROLE" -> { line(lines, "New role", roleName(String.valueOf(pl.get("targetRole")))); button = "Switch role"; notesOut.add("A new conversation starts in the new role."); }
@@ -333,7 +385,9 @@ public class Actions {
             default -> {}
         }
         notesOut.add("Nothing changes until you confirm.");
-        return map("lines", lines, "notes", notesOut, "button", button, "editable", editable);
+        Map<String, Object> out = map("lines", lines, "notes", notesOut, "button", button, "editable", editable);
+        if ("BULK_DECIDE".equals(kind)) out.put("rows", pl.get("rows"));
+        return out;
     }
     private static void line(List<Map<String, Object>> l, String label, Object v) { l.add(map("label", label, "value", v == null ? "—" : String.valueOf(v))); }
 
@@ -350,7 +404,7 @@ public class Actions {
                 Request r = s.requests.get(String.valueOf(pl.get("requestId")));
                 if (r == null || !"PENDING".equals(r.state()) || !c.role().equals(r.stage())) return note("Already done: " + pl.get("requestId") + " is no longer waiting for you.", base + "/approvals/" + pl.get("requestId"));
             }
-            case "BULK_APPROVE" -> {
+            case "BULK_APPROVE", "BULK_DECIDE" -> {
                 if (strings(pl.get("requestIds")).stream().noneMatch(id -> { Request r = s.requests.get(id); return r != null && "PENDING".equals(r.state()) && c.role().equals(r.stage()); }))
                     return note("Already done: none of these requests is waiting for you.", base + "/approvals");
             }
@@ -400,7 +454,25 @@ public class Actions {
                 var r = workflow.bulkApprove(c, new WorkflowController.BulkDecision(strings(pl.get("requestIds"))));
                 out.put("approved", r.get("approved")); out.put("failed", r.get("failed")); out.put("route", base + "/approvals");
             }
-            case "ASSIGN_COURSE" -> {
+            case "BULK_DECIDE" -> {
+                List<String> selected = strings(pl.get("selected")); out.put("route", base + "/approvals");
+                if ("APPROVED".equals(pl.get("decision"))) {
+                    var r = workflow.bulkApprove(c, new WorkflowController.BulkDecision(selected));
+                    out.put("approved", r.get("approved")); out.put("failed", r.get("failed"));
+                    break;
+                }
+                @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) pl.get("rows");
+                int rejected = 0; ApiException last = null;
+                for (var row : rows) {
+                    String id = String.valueOf(row.get("id"));
+                    if (!selected.contains(id)) continue;
+                    try { workflow.decide(c, "assistant-" + actionId + "-" + id, new WorkflowController.DecisionBody(id, "REJECTED", ((Number) row.get("version")).intValue(), text)); rejected++; }
+                    catch (ApiException e) { last = e; }   // one stale row must not hide what did happen to the others
+                }
+                if (rejected == 0 && last != null) throw last;
+                out.put("rejected", rejected); out.put("failed", selected.size() - rejected);
+            }
+            case "ASSIGN_COURSE", "CHOOSE_ASSIGNMENT" -> {
                 String due = pl.get("targetDate") == null ? null : String.valueOf(pl.get("targetDate"));
                 var r = learning.assign(c, "assistant-" + actionId, new LearningController.AssignBody(String.valueOf(pl.get("courseId")), String.valueOf(pl.get("type")), due == null ? null : LocalDate.parse(due), strings(pl.get("employeeIds")), null));
                 out.put("created", r.get("created")); out.put("route", base + "/heatmap");
@@ -412,6 +484,8 @@ public class Actions {
                 out.put("switchTo", target);   // the browser then calls the ordinary /auth/switch endpoint
             }
             case "SET_REMINDER" -> {
+                // one pending reminder per obligation: a new date replaces the old one
+                jdbc.update("delete from personal_reminder where employee_id = ? and obligation_key = ? and delivered_at is null", c.employeeId(), pl.get("obligationKey"));
                 jdbc.update("insert into personal_reminder(id, employee_id, obligation_key, title, deadline, remind_on) values (?,?,?,?,?,?) on conflict do nothing", UUID.randomUUID(), c.employeeId(), pl.get("obligationKey"), pl.get("title"),
                         LocalDate.parse(String.valueOf(pl.get("deadline"))), LocalDate.parse(String.valueOf(pl.get("remindOn"))));
                 audit.record(c, "PERSONAL_REMINDER_SET", "reminder", String.valueOf(pl.get("obligationKey")), null, Map.of("remindOn", pl.get("remindOn")));

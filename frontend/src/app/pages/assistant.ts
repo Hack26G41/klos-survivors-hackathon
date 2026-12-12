@@ -5,19 +5,27 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, distinctUntilChanged, firstValueFrom, map, Subject, switchMap, of, catchError } from 'rxjs';
 import { Api, API, toProblem } from '../core/api';
 import { Auth, ROLE_PREFIX } from '../core/auth';
-import { ActionRef, Capabilities, Conv, FollowUp, Message, Step, StreamError, StreamEvent, applyMention, expandSlash, groupConversations, mdBlocks, mentionAt, prefersReducedMotion, readStream, slashMatches, timeLabel } from '../core/assistant';
+import { ActionRef, Capabilities, Conv, FollowUp, Message, Step, StreamError, StreamEvent, applyMention, expandSlash, groupConversations, mdBlocks, mentionAt, prefersReducedMotion, readStream, slashMatches, timeLabel, Usage } from '../core/assistant';
 import { I18n } from '../core/i18n.service';
 import { humanizeCode } from '../core/validators';
 import { ActionCard, AnswerBlocks } from '../shared/answer-blocks';
 import { Tx } from '../core/tx.pipe';
 import { Badge, Button, Icon, Modal, Spinner, ToastService } from '../ui';
+import { UsageStrip } from '../shared/usage-strip';
+import { sumUsage, usageOf } from '../core/usage';
 
-interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMessageId: string } }
+interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMessageId: string }; replaced: Usage[] }
+
+/** The answer being written: its finished tool calls. Tokens and cost arrive with the final message. */
+function running(l: Live): Usage {
+  const done = l.steps.filter((x) => x.status !== 'RUNNING');
+  return { toolCalls: done.length, toolMs: done.reduce((n, x) => n + (x.durationMs ?? 0), 0), inputTokens: 0, outputTokens: 0 };
+}
 
 /** Two-pane assistant: conversation history on the left, an agent-style chat on the right. Every effect shown here comes from a real backend event. */
 @Component({
   selector: 'app-assistant',
-  imports: [Tx, RouterLink, NgTemplateOutlet, Button, Icon, Badge, Spinner, Modal, AnswerBlocks, ActionCard],
+  imports: [Tx, RouterLink, NgTemplateOutlet, Button, Icon, Badge, Spinner, Modal, AnswerBlocks, ActionCard, UsageStrip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="wrap" [class.collapsed]="collapsed()" [class.drawer]="drawer()">
@@ -51,6 +59,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
               <button ui-button variant="primary" type="submit" [disabled]="!text().trim()"><ui-icon name="send" [size]="16" /> {{ 'Send' | tx }}</button>
             }
           </div>
+          <app-usage-strip [totals]="usage()" />
           <p class="hint">
             <span>{{ 'Enter to send, Shift+Enter for a new line' | tx }}@if (caps()?.mentions) { · {{ '/ for commands, @ to pick a person' | tx }} } @else { · {{ '/ for commands' | tx }} }</span>
             <span [class.warn]="text().length > max() * 0.9" aria-live="off">{{ text().length }}/{{ max() }}</span>
@@ -65,7 +74,8 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
               <h2>{{ 'How can I help?' | tx }}</h2>
               <p class="muted">{{ 'Ask about your own scope. Answers come from the same data and permissions as the screens, never from guesses.' | tx }}</p>
               @if (briefing().length) {
-                <section class="brief" [attr.aria-label]="'Today' | tx"><h3>{{ 'Today' | tx }}</h3><ul>@for (l of briefing(); track l) { <li>{{ l }}</li> }</ul></section>
+                <section class="brief" [attr.aria-label]="'My week' | tx"><h3>{{ 'My week' | tx }}</h3><ul>@for (l of briefing(); track l) { <li>{{ l }}</li> }</ul>
+                  <button ui-button variant="primary" size="sm" type="button" (click)="ask(i18n.tx('My week'))">{{ 'Show details and actions' | tx }}</button></section>
               }
               @if (caps(); as c) {
                 <details class="limits"><summary>{{ 'What I can and can’t do' | tx }}</summary>
@@ -95,10 +105,13 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
                       <div class="answer md">@for (b of md(m.content); track $index) {
                         @if (b.t === 'p') { <p><ng-container *ngTemplateOutlet="spans; context: { $implicit: b.items[0] }" /></p> }
                         @else if (b.t === 'ul') { <ul>@for (i of b.items; track $index) { <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: i }" /></li> }</ul> }
+                        @else if (b.t === 'table') { <div class="mdt" tabindex="0" role="region" [attr.aria-label]="'Table' | tx"><table>
+                          <thead><tr>@for (h of b.head; track $index) { <th scope="col"><ng-container *ngTemplateOutlet="spans; context: { $implicit: h }" /></th> }</tr></thead>
+                          <tbody>@for (r of b.rows; track $index) { <tr>@for (c of r; track $index) { <td><ng-container *ngTemplateOutlet="spans; context: { $implicit: c }" /></td> }</tr> }</tbody></table></div> }
                         @else { <ol>@for (i of b.items; track $index) { <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: i }" /></li> }</ol> }
                       }</div>
                     }
-                    @if (m.blocks?.length) { <app-answer-blocks [blocks]="m.blocks!" /> }
+                    @if (m.blocks?.length) { <app-answer-blocks [blocks]="m.blocks!" [lang]="m.meta?.lang" /> }
                     @for (a of m.actions ?? []; track a.id) { <app-action-card [action]="a" (changed)="onAction(m, $event)" /> }
                     @if (m.sources?.length) {
                       <p class="sources"><span class="muted">{{ 'Sources' | tx }}:</span> @for (s of m.sources; track s.route) { <a class="src" [routerLink]="spath(s.route)" [queryParams]="sq(s.route)"><ui-icon name="external" [size]="12" /> {{ s.label | tx }}</a> }</p>
@@ -197,7 +210,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
           }</div>
       </aside>
     </div>
-    <ng-template #spans let-list>@for (s of list; track $index) {@switch (s.t) {@case ('b') {<strong>{{ s.v }}</strong>}@case ('code') {<code>{{ s.v }}</code>}@case ('a') {<a [href]="s.href" target="_blank" rel="noopener noreferrer">{{ s.v }}</a>}@default {{{ s.v }}}}}</ng-template>
+    <ng-template #spans let-list>@for (s of list; track $index) {@switch (s.t) {@case ('b') {<strong>{{ s.v }}</strong>}@case ('code') {<code>{{ s.v }}</code>}@case ('a') {<a [href]="s.href" target="_blank" rel="noopener noreferrer">{{ s.v }}</a>}@case ('link') {<a [routerLink]="spath(s.href!)" [queryParams]="sq(s.href!)">{{ s.v }}</a>}@default {{{ s.v }}}}}</ng-template>
     <ui-modal [(open)]="clearOpen" heading="Clear all history" description="This permanently deletes every conversation you have had with the assistant in this role.">
       <p>{{ 'The audit trail keeps a record that history was cleared, but not the content.' | tx }}</p>
       <div class="mrow"><button ui-button variant="ghost" type="button" (click)="clearOpen.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="danger" type="button" (click)="clearAll()">{{ 'Delete everything' | tx }}</button></div>
@@ -225,6 +238,8 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
     .bubble { max-width: min(720px, 94%); padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere; }
     .me .bubble { background: var(--brand); color: var(--on-brand); border-color: transparent; white-space: pre-wrap; }
     .bot .bubble { background: var(--surface-2, var(--surface)); } .bot { align-items: flex-start; }
+    .mdt { overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin: 0 0 6px; max-width: 100%; white-space: normal; } .mdt table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .mdt th, .mdt td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } .mdt tr:last-child td { border-bottom: 0; }
     .answer { margin: 0; white-space: pre-wrap; } .md p, .md ul, .md ol { margin: 0 0 6px; } .md > :last-child { margin-bottom: 0; } .md ul, .md ol { padding-left: 20px; } .muted { color: var(--ink-3); font-size: 13px; } .pad { padding: 12px; }
     .refused .bubble { border-style: dashed; background: var(--surface); } .refuse { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 6px; }
     .err { color: var(--danger-text, var(--danger)); } .err.inline { margin: 0; }
@@ -272,7 +287,7 @@ interface Live { text: string; phase: string; steps: Step[]; ids?: { assistantMe
 })
 export class Assistant {
   private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly router = inject(Router); private readonly route = inject(ActivatedRoute);
-  private readonly toast = inject(ToastService); private readonly i18n = inject(I18n); private readonly destroyRef = inject(DestroyRef);
+  private readonly toast = inject(ToastService); protected readonly i18n = inject(I18n); private readonly destroyRef = inject(DestroyRef);
   private readonly composer = viewChild<ElementRef<HTMLTextAreaElement>>('composer'); private readonly logEl = viewChild<ElementRef<HTMLElement>>('log');
 
   protected readonly reduced = prefersReducedMotion();
@@ -284,6 +299,12 @@ export class Assistant {
   protected readonly convId = signal<string | null>(null);
   protected readonly msgs = signal<Message[]>([]);
   protected readonly live = signal<Live | null>(null);
+  /** Usage of answers that failed on screen; the server still has it and returns it when the conversation is reopened. */
+  private readonly unshown = signal<Usage[]>([]);
+  protected readonly usage = computed(() => {
+    const l = this.live();
+    return sumUsage([...this.msgs().flatMap(usageOf), ...this.unshown(), ...(l ? [...l.replaced, running(l)] : [])]);
+  });
   protected readonly busy = signal(false);
   protected readonly error = signal(''); protected readonly canRetry = signal(false);
   protected readonly text = signal(''); protected readonly caret = signal(0);
@@ -310,10 +331,11 @@ export class Assistant {
   protected readonly tx = this.i18n.tx;
 
   constructor() {
-    this.collapsed.set(typeof localStorage !== 'undefined' && localStorage.getItem('klx.assist.collapsed') === '1');
+    let saved: string | null = null; try { saved = localStorage.getItem('klx.assist.collapsed'); } catch { /* storage unavailable */ }
+    this.collapsed.set(saved === null ? window.matchMedia('(max-width: 1279px)').matches : saved === '1');   // the person's choice wins; a narrow screen starts folded
     this.api.get<Capabilities>('/assistant/capabilities').pipe(takeUntilDestroyed()).subscribe((c) => this.caps.set(c));
     this.loadList();
-    this.api.get<{ lines: string[] }>('/assistant/briefing').pipe(takeUntilDestroyed()).subscribe({ next: (b) => this.briefing.set(b.lines), error: () => undefined });
+    this.api.get<{ lines: string[] }>('/assistant/briefing', { lang: this.i18n.lang() }).pipe(takeUntilDestroyed()).subscribe({ next: (b) => this.briefing.set(b.lines), error: () => undefined });
     const preset = this.route.snapshot.queryParamMap.get('q'); if (preset) this.text.set(preset.slice(0, 500));
     this.search$.pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed()).subscribe((v) => { this.q.set(v); this.loadList(); });
     this.mention$.pipe(debounceTime(150), distinctUntilChanged(), switchMap((v) => this.api.get<{ items: { id: string; name: string }[] }>('/employees', { q: v, size: 6 }).pipe(map((r) => ({ ...r, q: v })), catchError(() => of({ items: [], q: v })))), takeUntilDestroyed())
@@ -339,13 +361,13 @@ export class Assistant {
   protected toggleHistory(): void { if (window.matchMedia('(max-width: 900px)').matches) this.drawer.update((v) => !v); else { this.collapsed.update((v) => !v); try { localStorage.setItem('klx.assist.collapsed', this.collapsed() ? '1' : '0'); } catch { /* storage unavailable */ } } }
 
   private openConversation(id: string): void {
-    this.loadingConv.set(true);
+    this.loadingConv.set(true); this.unshown.set([]);
     this.api.get<{ id: string; messages: Message[] }>(`/assistant/conversations/${id}`).subscribe({
       next: (c) => { this.msgs.set(c.messages); this.loadingConv.set(false); this.toBottom(false); this.focus(); },
       error: (e) => { this.loadingConv.set(false); if (toProblem(e).status === 404) { this.convId.set(null); this.router.navigate(['/', this.prefix(), 'assistant'], { replaceUrl: true }); this.toast.show({ title: 'That conversation is no longer available', tone: 'warning' }); } else this.error.set(humanizeCode(toProblem(e).code, toProblem(e).detail)); },
     });
   }
-  protected newChat(): void { this.abort?.abort(); this.busy.set(false); this.live.set(null); this.convId.set(null); this.msgs.set([]); this.error.set(''); this.text.set(''); this.editing.set(false); this.drawer.set(false); this.router.navigate(['/', this.prefix(), 'assistant']); this.focus(); }
+  protected newChat(): void { this.abort?.abort(); this.busy.set(false); this.live.set(null); this.convId.set(null); this.msgs.set([]); this.unshown.set([]); this.error.set(''); this.text.set(''); this.editing.set(false); this.drawer.set(false); this.router.navigate(['/', this.prefix(), 'assistant']); this.focus(); }
   protected pin(c: Conv): void { this.api.patch(`/assistant/conversations/${c.id}`, { pinned: !c.pinned }).subscribe(() => this.loadList()); }
   protected startRename(c: Conv): void { this.renameText.set(c.title); this.renaming.set(c.id); setTimeout(() => document.querySelector<HTMLInputElement>('.ren input')?.focus()); }
   protected saveRename(c: Conv): void {
@@ -444,13 +466,15 @@ export class Assistant {
       }
     } catch (e) { this.error.set(humanizeCode(toProblem(e).code, toProblem(e).detail)); return; }
     const id = this.convId()!;
+    const before = this.msgs();
     this.msgs.update((l) => {
       let out = [...l];
       if (regen) { if (out.at(-1)?.role === 'assistant') out.pop(); }
       else { if (edit) { while (out.length && out.at(-1)!.role === 'assistant') out.pop(); if (out.at(-1)?.role === 'user') out.pop(); } out = [...out, { id: 'tmp-' + Date.now(), role: 'user', content: question, status: 'COMPLETE' }]; }
       return out;
     });
-    this.busy.set(true); this.live.set({ text: '', phase: this.i18n.tx('Understanding your question…'), steps: [] }); this.stick = true; this.toBottom(false);
+    const replaced = before.filter((m) => !this.msgs().includes(m)).flatMap(usageOf);
+    this.busy.set(true); this.live.set({ text: '', phase: this.i18n.tx('Understanding your question…'), steps: [], replaced }); this.stick = true; this.toBottom(false);
     this.abort = new AbortController(); this.assistantId = null; let finished = false;
     try {
       await readStream(`${API}/assistant/conversations/${id}/stream`, () => this.auth.token(), () => firstValueFrom(this.auth.refresh$()), body, this.abort.signal, (e) => { if (this.onEvent(e)) finished = true; });
@@ -461,7 +485,12 @@ export class Assistant {
       else { this.error.set(this.i18n.tx('The connection was lost.')); this.canRetry.set(true); }
     } finally {
       const l = this.live();
-      if (l && !finished && this.abort?.signal.aborted) this.msgs.update((m) => [...m, { id: this.assistantId ?? 'stopped-' + Date.now(), role: 'assistant', content: l.text || null, status: 'CANCELLED' }]);
+      // A stopped or failed answer may already have called the model: keep what is known and say the total is partial.
+      if (l && this.convId() === id && (!finished || this.abort?.signal.aborted) && !this.msgs().some((m) => m.id === this.assistantId)) {
+        const spent = [...l.replaced, { ...running(l), costEur: undefined, partial: true }];
+        if (this.abort?.signal.aborted) this.msgs.update((m) => [...m, { id: this.assistantId ?? 'stopped-' + Date.now(), role: 'assistant', content: l.text || null, status: 'CANCELLED', meta: { usage: spent.at(-1), replacedUsage: spent.slice(0, -1) } }]);
+        else this.unshown.update((u) => [...u, ...spent]);
+      }
       this.live.set(null); this.busy.set(false); this.abort = null; this.loadList(); this.focus();
     }
   }
@@ -476,7 +505,7 @@ export class Assistant {
       case 'tool_end': set((l) => ({ ...l, steps: l.steps.map((s, i) => (s.tool === e.data.tool && s.status === 'RUNNING' && i === l.steps.findIndex((x) => x.tool === e.data.tool && x.status === 'RUNNING') ? { ...s, ...e.data } : s)) })); break;
       case 'token': set((l) => ({ ...l, text: l.text + e.data.text })); this.afterGrow(); break;
       case 'done': {
-        const m = e.data.message as Message; this.msgs.update((l) => [...l, m]); this.announce.set(this.i18n.tx('The answer is ready.')); this.afterGrow(); return true;
+        const m = e.data.message as Message; if (m.meta?.replacedUsage?.length) this.unshown.set([]); this.live.update((l) => (l ? { ...l, steps: [], replaced: [] } : l)); this.msgs.update((l) => [...l, m]); this.announce.set(this.i18n.tx('The answer is ready.')); this.afterGrow(); return true;
       }
       case 'error': this.error.set(e.data.code === 'STOPPED' ? '' : e.data.message); this.canRetry.set(!!e.data.retryable && e.data.code !== 'STOPPED'); if (e.data.code === 'STOPPED') return true; break;
     }

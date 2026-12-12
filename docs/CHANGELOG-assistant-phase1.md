@@ -36,3 +36,10 @@ Migration `V6__assistant_phase1.sql` (more action kinds and statuses, `personal_
 - `scripts/smoke.py` on a fresh database: 280 pass, 0 fail, 5 not run. Three expectations changed on purpose: out-of-scope answers now show the caller's own data, Finance has an assistant, and "missing" trainings means overdue or at risk (grouped). Start it at least 60 s after the server: the trend history is filled by a scheduled job.
 - `scripts/assistant_suite.py` (needs a fresh database): 130 utterances, at least 30 per role, 181 checks. It checks tools and cards where stated, follow-ups and duplicate proposals on each turn, and audit events in total for the run rather than per turn.
 - Browser checks: the four roles in light and dark, axe (WCAG 2.1 AA) with no violations on the screens visited.
+
+## Follow-up: fixes, usage strip, improvements
+- Fixes: tables and internal links render; compliance uses the dashboard totals; no-path, past reminder date, just-reminded, no-budget, no-sync and Finance refusal answers; FR/PT answers including tables; course comparison and course chooser.
+- Usage strip under the message input. Cost needs `KLX_AI_PRICE_INPUT_PER_MTOK`, `KLX_AI_PRICE_OUTPUT_PER_MTOK` and `KLX_AI_EUR_RATE`; without them it shows "—".
+- Improvements: follow-ups on the last answer, bulk approve/reject card, "My week", "Why?" on a status, only answerable suggestions, sortable result tables, collapsed long lists, clearer action cards, history closed on narrow screens.
+- Migration `V8` adds two action kinds.
+- End-to-end checks: `scripts/assistant_fixes.py` (fresh database, no model).
