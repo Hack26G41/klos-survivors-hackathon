@@ -69,18 +69,18 @@ public final class AssistantBlocks {
         };
     }
 
-    private static Map<String, Object> col(String key, String label, String kind) { return Map.of("key", key, "label", label, "kind", kind); }
-    private static Map<String, Object> tile(String label, Object value, String tone) { Map<String, Object> m = new LinkedHashMap<>(); m.put("label", label); m.put("value", value); if (tone != null) m.put("tone", tone); return m; }
-    private static Map<String, Object> stats(Map<String, Object>... tiles) { Map<String, Object> m = new LinkedHashMap<>(); m.put("type", "stats"); m.put("tiles", List.of(tiles)); return m; }
-    private static Map<String, Object> table(String title, List<Map<String, Object>> cols, List<Map<String, Object>> rows, long total, String route, String linkLabel) {
+    static Map<String, Object> col(String key, String label, String kind) { return Map.of("key", key, "label", label, "kind", kind); }
+    static Map<String, Object> tile(String label, Object value, String tone) { Map<String, Object> m = new LinkedHashMap<>(); m.put("label", label); m.put("value", value); if (tone != null) m.put("tone", tone); return m; }
+    static Map<String, Object> stats(Map<String, Object>... tiles) { Map<String, Object> m = new LinkedHashMap<>(); m.put("type", "stats"); m.put("tiles", List.of(tiles)); return m; }
+    static Map<String, Object> table(String title, List<Map<String, Object>> cols, List<Map<String, Object>> rows, long total, String route, String linkLabel) {
         Map<String, Object> m = new LinkedHashMap<>(); m.put("type", "table"); m.put("title", title); m.put("columns", cols); m.put("rows", rows.size() > MAX_ROWS ? new ArrayList<>(rows.subList(0, MAX_ROWS)) : rows); m.put("total", total);
         if (route != null) m.put("link", Map.of("route", route, "label", linkLabel));
         return m;
     }
-    private static Map<String, Object> src(String label, String route) { return Map.of("label", label, "route", route); }
-    private static Map<String, Object> ask(String q) { return Map.of("kind", "ask", "label", q); }
-    private static Map<String, Object> open(String label, String route) { return Map.of("kind", "open", "label", label, "route", route); }
-    private static Map<String, Object> row(Object... kv) { Map<String, Object> m = new LinkedHashMap<>(); for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]); return m; }
+    static Map<String, Object> src(String label, String route) { return Map.of("label", label, "route", route); }
+    static Map<String, Object> ask(String q) { return Map.of("kind", "ask", "label", q); }
+    static Map<String, Object> open(String label, String route) { return Map.of("kind", "open", "label", label, "route", route); }
+    static Map<String, Object> row(Object... kv) { Map<String, Object> m = new LinkedHashMap<>(); for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]); return m; }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void add(String role, String tool, ToolResult t, Built b) {

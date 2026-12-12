@@ -31,14 +31,16 @@ public class ToolGateway {
     private final JdbcTemplate jdbc; private final IfcamService ifcam; private final AuditService audit;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
-    public ToolGateway(DataService data, ScopeService scope, ComplianceEngine engine, KpiService kpis, JdbcTemplate jdbc, IfcamService ifcam, AuditService audit) {
+    public ToolGateway(DataService data, ScopeService scope, ComplianceEngine engine, KpiService kpis, JdbcTemplate jdbc, IfcamService ifcam, AuditService audit, ExtraTools extra) {
         this.data = data; this.scope = scope; this.engine = engine; this.kpis = kpis; this.jdbc = jdbc; this.ifcam = ifcam; this.audit = audit;
         register();
+        extra.register(this);
     }
 
+    void add(String name, String desc, List<String> roles, Function<Ctx, ToolResult> fn) { reg(name, desc, roles, fn); }
     private void reg(String name, String desc, List<String> roles, Function<Ctx, ToolResult> fn) { tools.put(name, new Tool(name, desc, roles, fn)); }
 
-    private static ToolResult ok(Ctx x, Object data, String summary, List<String> ev) { return new ToolResult(x.s().config.referenceDate(), "AVAILABLE", ev, data, summary); }
+    static ToolResult ok(Ctx x, Object data, String summary, List<String> ev) { return new ToolResult(x.s().config.referenceDate(), "AVAILABLE", ev, data, summary); }
 
     private List<Map<String, Object>> obls(Ctx x, java.util.function.Predicate<Obligation> p, Comparator<Obligation> cmp, int limit, List<String> ev) {
         List<Obligation> l = new ArrayList<>(x.cr().obligations().stream().filter(o -> x.vis().contains(o.employeeId())).filter(p).toList());
@@ -57,15 +59,18 @@ public class ToolGateway {
             d.put("compliant", st == null ? 0 : st.compliant()); d.put("atRisk", st == null ? 0 : st.atRisk()); d.put("nonCompliant", st == null ? 0 : st.nonCompliant());
             return ok(x, d, "Your overall status is " + Text.label((String) d.get("status")) + ": " + Text.counts(Map.of("COMPLIANT", (Number) d.get("compliant"), "AT_RISK", (Number) d.get("atRisk"), "NON_COMPLIANT", (Number) d.get("nonCompliant"))) + " obligations.", List.of("employee:" + x.c().employeeId()));
         });
-        reg("get_my_pending_training", "Own incomplete mandatory training.", List.of("EMPLOYEE"), x -> {
+        reg("get_my_pending_training", "Own incomplete mandatory training that is overdue or at risk, most urgent first.", List.of("EMPLOYEE"), x -> {
             List<String> ev = new ArrayList<>();
-            var all = obls(x, o -> o.kind().equals("TRAINING") && !"COMPLETED".equals(o.trainingStatus()), BY_DEADLINE, 50, ev);
-            int shown = Math.min(all.size(), x.limit());
-            if (all.isEmpty()) return ok(x, all, "You have no pending mandatory training.", ev);
-            List<String> items = new ArrayList<>();
-            for (int i = 0; i < shown; i++) { var o = all.get(i); items.add("\"" + o.get("title") + "\" (due " + o.get("deadline") + ", " + Text.label(String.valueOf(o.get("compliance"))) + ")"); }
-            String more = Text.more(all.size(), shown);
-            return ok(x, all, "You have " + Text.plural(all.size(), "pending mandatory training", "pending mandatory trainings") + ": " + String.join("; ", items) + (more.isEmpty() ? "." : "; " + more.strip() + "."), ev);
+            var all = obls(x, o -> o.kind().equals("TRAINING") && !"COMPLETED".equals(o.trainingStatus()) && !o.compliance().equals(ComplianceEngine.COMPLIANT), BY_DEADLINE, 200, ev);
+            all.sort(Comparator.comparing((Map<String, Object> m) -> ComplianceEngine.NON_COMPLIANT.equals(m.get("compliance")) ? 0 : 1).thenComparing(m -> String.valueOf(m.get("deadline"))));
+            String L = x.str("lang") == null ? "en" : x.str("lang");
+            if (all.isEmpty()) return ok(x, all, Msg.t(L, "missing.none", "You have no overdue or at-risk mandatory training."), ev);
+            Map<String, Integer> overdueByDate = new LinkedHashMap<>(); List<String> atRisk = new ArrayList<>();
+            for (var o : all) { if (ComplianceEngine.NON_COMPLIANT.equals(o.get("compliance"))) overdueByDate.merge(String.valueOf(o.get("deadline")), 1, Integer::sum); else atRisk.add("\"" + o.get("title") + "\" (due " + o.get("deadline") + ")"); }
+            List<String> parts = new ArrayList<>();
+            int g = 0; for (var e : overdueByDate.entrySet()) { if (g++ == 3) { parts.add("and " + (overdueByDate.size() - 3) + " more overdue groups"); break; } parts.add(Msg.t(L, "missing.overdue_since", "{0} overdue since {1}", e.getValue(), e.getKey())); }
+            if (!atRisk.isEmpty()) parts.add(Text.plural(atRisk.size(), "item at risk", "items at risk") + ": " + String.join(", ", atRisk.stream().limit(3).toList()) + (atRisk.size() > 3 ? " and " + (atRisk.size() - 3) + " more" : ""));
+            return ok(x, all, Msg.t(L, "missing.head", "You have {0} to complete: {1}.", Text.plural(all.size(), "mandatory item", "mandatory items"), String.join("; ", parts)), ev);
         });
         reg("get_my_next_deadline", "Own next dated pending obligation.", List.of("EMPLOYEE"), x -> {
             LocalDate ref = x.s().config.referenceDate(); List<String> ev = new ArrayList<>();
@@ -140,7 +145,7 @@ public class ToolGateway {
             var l = all.stream().limit(x.limit()).map(Views::course).toList();
             String summary;
             if (q.isEmpty()) summary = "Found " + Text.plural(all.size(), "active course", "active courses") + ".";
-            else if (all.isEmpty()) summary = "No active course matches “" + q + "”.";
+            else if (all.isEmpty()) summary = "No active course matches “" + q + "”. The closest ones: " + ExtraTools.closest(x.s(), q).stream().map(c -> "“" + c.title() + "”").collect(java.util.stream.Collectors.joining(", ")) + ".";
             else {
                 List<String> names = all.stream().limit(5).map(c -> "“" + c.title() + "”").toList();
                 summary = "Found " + Text.plural(all.size(), "active course", "active courses") + " matching “" + q + "”: " + String.join(", ", names) + (all.size() > 5 ? " and " + (all.size() - 5) + " more" : "") + ".";
@@ -228,7 +233,7 @@ public class ToolGateway {
         long t0 = System.currentTimeMillis(); String callId = UUID.randomUUID().toString();
         if (!t.roles().contains(c.role())) { audit.record(c, "TOOL_DENIED", "tool", name, "DENIED", null, Map.of("callId", callId), null); throw ApiException.forbidden(); }
         Map<String, Object> a = args == null ? Map.of() : args;
-        for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId", "employeeId").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
+        for (String k : a.keySet()) if (!List.of("limit", "page", "query", "courseId", "from", "to", "runId", "importId", "employeeId", "lang", "requestId", "bu", "date", "month", "days", "over").contains(k)) throw ApiException.bad("INVALID_INPUT", "Unknown argument " + k);
         Snapshot s = data.get();
         try {
             ToolResult r = t.fn().apply(new Ctx(c, s, engine.compute(s), scope.activeVisible(c), a));
