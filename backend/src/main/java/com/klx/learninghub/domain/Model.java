@@ -25,10 +25,10 @@ public final class Model {
         }
     }
 
-    public record Course(String courseId, String provider, String contentId, String title, String category, BigDecimal hours, BigDecimal cost, boolean active, String url, int version) {
+    public record Course(String courseId, String provider, String contentId, String title, String category, BigDecimal hours, BigDecimal cost, boolean active, String url, int version, boolean suspendedFlag) {
         public static final String SUSPENDED_PREFIX = "[Offre suspendue]";
         /** Suspended offers are imported as supplied (active) but can never be enrolled in, requested, assigned or recommended. */
-        public boolean suspended() { return title != null && title.strip().regionMatches(true, 0, SUSPENDED_PREFIX, 0, SUSPENDED_PREFIX.length()); }
+        public boolean suspended() { return suspendedFlag; }
         public boolean orderable() { return active && !suspended(); }
     }
 
@@ -37,7 +37,7 @@ public final class Model {
 
     public record Assignment(UUID id, String sourceId, UUID employeeId, String courseId, String type, LocalDate assigned, LocalDate target, String state, String actor) {}
 
-    public record Decision(String requestId, int sequence, String role, String decision, LocalDate date, UUID actor) {}
+    public record Decision(String requestId, int sequence, String role, String decision, LocalDate date, UUID actor, String comment, UUID onBehalfOf) {}
 
     public record Request(UUID id, String requestId, UUID employeeId, String courseId, String certificationId, LocalDate date, BigDecimal cost, BigDecimal hours,
                           String justification, String costCenter, String state, String stage, boolean paid, int version, List<Decision> decisions) {}

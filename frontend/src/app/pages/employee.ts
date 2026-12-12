@@ -38,7 +38,9 @@ import { label, tone } from '../core/status';
     </app-page>
     <ng-template #act let-r>
       @if (r['course']; as c) {
-        @if (c.orderable && c.free) { <button ui-button size="sm" variant="soft" (click)="enrol(c)">{{ 'Enrol' | tx }}</button> }
+        @if (c.orderable && c.free) {
+          <button ui-button size="sm" variant="primary" (click)="start(c)">{{ (c.enrolled ? 'Continue course' : 'Start this course') | tx }}</button>
+        }
         @else if (c.orderable) { <button ui-button size="sm" variant="primary" (click)="request(c)">{{ 'Request' | tx }}</button> }
         @else { <a ui-button size="sm" [routerLink]="'/employee/catalogue'" [queryParams]="{ q: c.title }">{{ 'View course' | tx }}</a> }
       } @else { <a ui-button size="sm" routerLink="/employee/certifications">{{ 'View' | tx }}</a> }
@@ -60,6 +62,12 @@ export class EmployeeDashboard {
   }
   protected readonly q = new Query(() => this.api.get<Record<string, any>>('/dashboards', { page: this.page(), size: this.size() }));
   protected toggleAll(): void { this.page.set(0); this.showAll.update((v) => !v); }
+  /** One click: opens the course and, when not yet enrolled, enrols in the background (an existing enrolment is fine). */
+  protected start(c: { id: string; url?: string | null; enrolled?: boolean }): void {
+    if (c.url && /^https?:\/\//i.test(c.url)) window.open(c.url, '_blank', 'noopener,noreferrer');
+    if (c.enrolled) return;
+    this.api.post('/enrolments', { courseId: c.id }, idemKey()).subscribe({ next: () => this.q.reload(), error: () => this.q.reload() });
+  }
   protected enrol(c: { id: string }): void { this.acts.run(this.api.post('/enrolments', { courseId: c.id }, idemKey()), 'Enrolled', () => this.q.reload()); }
   protected request(c: { id: string; title: string }): void { this.sel.set({ id: c.id, title: c.title }); this.reqOpen.set(true); }
   protected readonly cols: GridCol[] = [
@@ -113,14 +121,15 @@ export class Recommendations {
 
 @Component({
   selector: 'app-requests',
-  imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog],
+  imports: [Tx, PageFrame, Panel, Grid, Button, RequestDialog, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="My requests" subtitle="Training requests and where they are in the approval chain." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
  <div actions><button ui-button variant="primary" (click)="open.set(true)">{{ 'New request' | tx }}</button></div>
-      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" emptyText="You have not made any requests." emptyActionLabel="Start from the catalogue" [emptyActionLink]="'/employee/catalogue'" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
+      <ui-panel [flush]="true"><app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Training requests" [actionsTpl]="det" emptyText="You have not made any requests." emptyActionLabel="Start from the catalogue" [emptyActionLink]="'/employee/catalogue'" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" /></ui-panel>
     </app-page>
     <app-request-dialog [(open)]="open" (done)="q.reload()" />
+    <ng-template #det let-r><a ui-button size="sm" variant="ghost" [routerLink]="['/employee/requests', r['id']]">{{ 'Details' | tx }}</a></ng-template>
   `,
 })
 export class Requests {

@@ -73,7 +73,7 @@ public class DataService {
         }
 
         jdbc.query("select * from course order by course_id", rs -> { s.courses.put(rs.getString("course_id"), new Course(rs.getString("course_id"), rs.getString("provider"), rs.getString("provider_content_id"),
-                rs.getString("title"), rs.getString("category"), rs.getBigDecimal("duration_hours"), rs.getBigDecimal("cost_eur"), rs.getBoolean("active"), rs.getString("external_url"), rs.getInt("version"))); });
+                rs.getString("title"), rs.getString("category"), rs.getBigDecimal("duration_hours"), rs.getBigDecimal("cost_eur"), rs.getBoolean("active"), rs.getString("external_url"), rs.getInt("version"), rs.getBoolean("suspended"))); });
         jdbc.query("select * from learning_activity", rs -> { s.activities.add(new Activity((UUID) rs.getObject("id"), rs.getString("provider"), (UUID) rs.getObject("employee_id"), rs.getString("course_id"),
                 rs.getString("provider_content_id"), rs.getString("content_name"), rs.getBigDecimal("progress"), rs.getBoolean("completed"), d(rs.getDate("completion_date")), d(rs.getDate("activity_date")),
                 d(rs.getDate("registration_end")), rs.getBigDecimal("hours"), rs.getString("request_id"), rs.getString("source_file"), rs.getInt("source_row"))); });
@@ -82,7 +82,7 @@ public class DataService {
 
         Map<String, List<Decision>> decs = new HashMap<>();
         jdbc.query("select * from approval_decision order by request_id, sequence", rs -> { decs.computeIfAbsent(rs.getString("request_id"), k -> new ArrayList<>()).add(new Decision(rs.getString("request_id"),
-                rs.getInt("sequence"), rs.getString("role"), rs.getString("decision"), d(rs.getDate("decision_date")), (UUID) rs.getObject("actor_employee_id"))); });
+                rs.getInt("sequence"), rs.getString("role"), rs.getString("decision"), d(rs.getDate("decision_date")), (UUID) rs.getObject("actor_employee_id"), rs.getString("comment"), (UUID) rs.getObject("on_behalf_of"))); });
         jdbc.query("select * from training_request order by request_date, request_id", rs -> { String id = rs.getString("request_id"); s.requests.put(id, new Request((UUID) rs.getObject("id"), id, (UUID) rs.getObject("employee_id"),
                 rs.getString("course_id"), rs.getString("certification_id"), d(rs.getDate("request_date")), rs.getBigDecimal("cost_eur"), rs.getBigDecimal("duration_hours"), rs.getString("justification"),
                 rs.getString("cost_center"), rs.getString("state"), rs.getString("current_stage"), rs.getBoolean("paid"), rs.getInt("version"), decs.getOrDefault(id, List.of()))); });

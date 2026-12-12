@@ -7,33 +7,34 @@ import { DatePipe } from '@angular/common';
 import { filter } from 'rxjs';
 import { Api, PageOf } from '../core/api';
 import { Auth, Role, ROLE_PREFIX } from '../core/auth';
+import { noticeLink } from '../core/notice-link';
 import { ThemeService } from '../core/theme.service';
-import { Avatar, Badge, Button, Icon, IconName, Select, Tooltip } from '../ui';
+import { Avatar, Badge, Button, Icon, IconName, Select, Switch, Tooltip } from '../ui';
 import { BrandMark } from './brand-mark';
 import { CommandPalette } from './command-palette';
 import { SessionWarning } from './session-warning';
 
 interface NavItem { path: string; label: string; icon: IconName }
-interface Notice { id: string; title: string; type: string; createdAt: string; readAt: string | null; resourceId: string }
+interface Notice { id: string; title: string; body?: string | null; type: string; createdAt: string; readAt: string | null; resourceType: string | null; resourceId: string | null }
 
 const NAV: Record<Role, [string, string, IconName][]> = {
   EMPLOYEE: [['dashboard', 'Dashboard', 'dashboard'], ['training', 'My training', 'history'], ['recommendations', 'Recommendations', 'spark'],
-    ['catalogue', 'Catalogue', 'layers'], ['requests', 'Requests', 'file'], ['certifications', 'Certifications', 'shield'],
+    ['plan', 'My plan', 'list'], ['calendar', 'Calendar', 'calendar'], ['catalogue', 'Catalogue', 'layers'], ['requests', 'Requests', 'file'], ['certifications', 'Certifications', 'shield'],
     ['paths', 'Learning paths', 'graph'], ['access', 'Platform access', 'globe'], ['assistant', 'Assistant', 'bot']],
   MANAGER: [['dashboard', 'Dashboard', 'dashboard'], ['reports', 'My team', 'users'], ['assignments', 'Assignments', 'list'],
-    ['recommendations', 'Recommend', 'spark'], ['approvals', 'Approvals', 'checkCircle'], ['compliance', 'Compliance', 'shield'],
-    ['analytics', 'Analytics', 'graph'], ['assistant', 'Assistant', 'bot']],
+    ['recommendations', 'Recommend', 'spark'], ['approvals', 'Approvals', 'checkCircle'], ['delegations', 'Delegate approvals', 'user'], ['heatmap', 'Team heatmap', 'components'],
+    ['compliance', 'Compliance', 'shield'], ['trends', 'Compliance trend', 'graph'], ['analytics', 'Analytics', 'graph'], ['assistant', 'Assistant', 'bot']],
   TRAINING: [['executive', 'Executive view', 'dashboard'], ['employees', 'Employees', 'users'], ['imports', 'Imports', 'upload'],
     ['ifcam', 'IFCAM sync', 'refresh'], ['catalogue', 'Catalogue', 'layers'], ['assignments', 'Assignments', 'list'],
     ['compliance', 'Compliance', 'shield'], ['certifications', 'Certifications', 'file'], ['paths', 'Learning paths', 'graph'],
-    ['approvals', 'Approvals', 'checkCircle'], ['reports', 'Reports', 'database'], ['configuration', 'Configuration', 'settings'],
+    ['approvals', 'Approvals', 'checkCircle'], ['heatmap', 'Team heatmap', 'components'], ['trends', 'Compliance trend', 'graph'], ['budget', 'Budget', 'database'], ['reports', 'Reports', 'database'], ['configuration', 'Configuration', 'settings'],
     ['audit', 'Audit', 'history'], ['assistant', 'Assistant', 'bot']],
-  FINANCE: [['approvals', 'Approvals', 'checkCircle'], ['history', 'History', 'history']],
+  FINANCE: [['approvals', 'Approvals', 'checkCircle'], ['budget', 'Budget', 'database'], ['history', 'History', 'history']],
 };
 
 @Component({
   selector: 'app-shell',
-  imports: [Tx, RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe, CommandPalette, SessionWarning],
+  imports: [Tx, RouterOutlet, RouterLink, RouterLinkActive, Icon, Button, Avatar, Badge, BrandMark, Tooltip, Select, DatePipe, CommandPalette, SessionWarning, Switch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.escape)': 'navOpen.set(false); bellOpen.set(false)', '(document:keydown)': 'onKey($event)' },
   template: `
@@ -68,21 +69,25 @@ const NAV: Record<Role, [string, string, IconName][]> = {
             <ui-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
           </button>
           <button ui-button variant="ghost" [iconOnly]="true" class="search-btn" aria-keyshortcuts="Control+K Meta+K" [attr.aria-label]="tx('Search')" aria-haspopup="dialog" [uiTooltip]="tx('Search') + ' (Ctrl+K)'" (click)="searchOpen.set(true)"><ui-icon name="search" /></button>
-          @if (auth.role() !== 'FINANCE') {
-            <button ui-button variant="ghost" [iconOnly]="true" class="bell" [attr.aria-label]="tx('Notifications')" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
-              <ui-icon name="bell" />@if (unread() > 0) { <span class="bell-count">{{ unread() }}</span> }
-            </button>
-          }
+          <button ui-button variant="ghost" [iconOnly]="true" class="bell" [attr.aria-label]="tx('Notifications') + (unread() > 0 ? ', ' + tx('{n} unread', { n: unread() }) : '')" aria-haspopup="true" [attr.aria-expanded]="bellOpen()" (click)="toggleBell()">
+            <ui-icon name="bell" />@if (unread() > 0) { <span class="bell-count" aria-hidden="true">{{ unread() }}</span> }
+          </button>
           <button ui-button variant="soft" size="sm" (click)="auth.logout()">{{ 'Sign out' | tx }}</button>
         </div>
         @if (bellOpen()) {
           <section class="drop" [attr.aria-label]="tx('Notifications')">
-            <header><strong>{{ tx('Notifications') }}</strong></header>
+            <header>
+              <strong>{{ tx('Notifications') }}</strong>
+              <button ui-button size="sm" variant="ghost" type="button" [disabled]="unread() === 0" (click)="readAll()">{{ tx('Mark all as read') }}</button>
+            </header>
             @for (n of notices(); track n.id) {
-              <button class="notice" [class.unread]="!n.readAt" (click)="read(n)">
-                <span>{{ n.title }}</span><small>{{ n.createdAt | date: 'yyyy-MM-dd HH:mm' }}</small>
+              <button class="notice" [class.unread]="!n.readAt" (click)="open(n)">
+                <span>{{ n.title }}</span>
+                @if (n.body) { <span class="nbody">{{ n.body }}</span> }
+                <small>{{ n.createdAt | date: 'yyyy-MM-dd HH:mm' }}@if (link(n)) { · {{ tx('Open') }} }</small>
               </button>
             } @empty { <p class="none">{{ tx('No notifications.') }}</p> }
+            <footer><ui-switch [label]="tx('Email and Teams reminders')" [hint]="tx('Overdue-deadline reminders are always sent.')" [value]="!optOut()" (valueChange)="setOptOut(!$event)" /></footer>
           </section>
         }
       </header>
@@ -114,7 +119,9 @@ const NAV: Record<Role, [string, string, IconName][]> = {
     .bell { position: relative; }
     .bell-count { position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
     .drop { position: absolute; right: clamp(12px, 3vw, 32px); top: calc(var(--topbar-h) - 6px); width: min(380px, 92vw); max-height: 70vh; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); }
-    .drop header { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .drop header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+    .drop footer { padding: 12px 16px; }
+    .nbody { font-weight: 400; color: var(--ink-2); font-size: 13.5px; }
     .notice { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; color: var(--ink); }
     .notice.unread { background: var(--brand-softer); font-weight: 600; } .notice small { color: var(--ink-3); font-weight: 400; } .none { padding: 16px; color: var(--ink-3); }
     main { flex: 1; min-width: 0; outline: none; display: flex; flex-direction: column; }
@@ -156,15 +163,28 @@ export class Shell {
 
   constructor() {
     inject(Router).events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => { this.navOpen.set(false); this.bellOpen.set(false); });
-    effect(() => { if (this.auth.token() && this.auth.role() !== 'FINANCE') this.loadNotices(); });
+    effect(() => { if (this.auth.token()) { this.loadNotices(); } });
   }
+  protected readonly optOut = signal(false);
+  private readonly router = inject(Router);
   private loadNotices(): void {
     this.api.get<{ items: Notice[] }>('/notifications', { size: 20 }).subscribe({ next: (r) => this.notices.set(r.items), error: () => this.notices.set([]) });
   }
-  protected toggleBell(): void { this.bellOpen.update((v) => !v); if (this.bellOpen()) this.loadNotices(); }
-  protected read(n: Notice): void {
-    if (n.readAt) return;
-    this.api.post(`/notifications/${n.id}/read`).subscribe(() => this.loadNotices());
+  protected toggleBell(): void {
+    this.bellOpen.update((v) => !v);
+    if (this.bellOpen()) { this.loadNotices(); this.api.get<{ emailOptOut: boolean }>('/notifications/preferences').subscribe({ next: (p) => this.optOut.set(p.emailOptOut), error: () => undefined }); }
+  }
+  protected link(n: Notice): string[] | null { return noticeLink(n.type, n.resourceType, n.resourceId, this.auth.role()); }
+  /** Marks the notification read and goes to the item it is about. */
+  protected open(n: Notice): void {
+    const go = (): void => { const l = this.link(n); if (l) { this.bellOpen.set(false); void this.router.navigate(l); } };
+    if (n.readAt) { go(); return; }
+    this.api.post(`/notifications/${n.id}/read`).subscribe({ next: () => { this.loadNotices(); go(); }, error: go });
+  }
+  protected readAll(): void { this.api.post('/notifications/read-all').subscribe(() => this.loadNotices()); }
+  protected setOptOut(v: boolean): void {
+    this.optOut.set(v);
+    this.api.put('/notifications/preferences', { emailOptOut: v }).subscribe({ error: () => this.optOut.set(!v) });
   }
   protected switchTo(r: string): void {
     if (r && r !== this.auth.role()) this.auth.switchRole(r as Role).subscribe();

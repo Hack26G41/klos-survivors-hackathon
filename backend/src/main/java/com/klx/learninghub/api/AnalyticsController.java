@@ -77,8 +77,13 @@ public class AnalyticsController {
             out.put("deadlines", needs.subList(from, Math.min(needs.size(), from + sz)).stream().map(o -> {
                 Map<String, Object> m = new LinkedHashMap<>(Views.obligation(o, s));
                 var course = "TRAINING".equals(o.kind()) ? s.courses.get(o.refId()) : null;
-                if (course != null) m.put("course", Map.of("id", course.courseId(), "title", String.valueOf(course.title()), "free", course.cost() != null && course.cost().signum() == 0,
-                        "orderable", course.orderable(), "suspended", course.suspended(), "active", course.active()));
+                if (course != null) {
+                    Map<String, Object> cm = new LinkedHashMap<>();
+                    cm.put("id", course.courseId()); cm.put("title", String.valueOf(course.title())); cm.put("free", course.cost() != null && course.cost().signum() == 0);
+                    cm.put("orderable", course.orderable()); cm.put("suspended", course.suspended()); cm.put("active", course.active()); cm.put("url", course.url());
+                    cm.put("enrolled", s.assignments.stream().anyMatch(a -> a.employeeId().equals(c.employeeId()) && course.courseId().equals(a.courseId()) && "ACTIVE".equals(a.state()) && !"RECOMMENDED".equals(a.type())));
+                    m.put("course", cm);
+                }
                 return m;
             }).toList());
             out.put("page", page); out.put("size", sz);

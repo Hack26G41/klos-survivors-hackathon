@@ -22,4 +22,8 @@ public class Props {
     @Value("${klx.demo.finance}") public String demoFinance;
     @Value("${klx.ai.enabled}") public boolean aiEnabled;
     @Value("${klx.ai.timeout-seconds}") public int aiTimeout;
+    @Value("${klx.notify.teams-webhook:}") public String teamsWebhook;
+    @Value("${klx.notify.mail-from:learning-hub@example.invalid}") public String mailFrom;
+    @Value("${klx.notify.mail-enabled:false}") public boolean mailEnabled;
+    @Value("${klx.jobs.enabled:true}") public boolean jobsEnabled;
 }

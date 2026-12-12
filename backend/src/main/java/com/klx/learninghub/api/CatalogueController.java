@@ -45,6 +45,13 @@ public class CatalogueController {
 
     public record CourseBody(String provider, String title, String description, String category, BigDecimal durationHours, BigDecimal costEur, String url, String providerContentId) {}
 
+    private void requireSafeUrl(String url) {
+        try {
+            URI u = new URI(url == null ? "" : url.strip());
+            if (u.getScheme() == null || !(u.getScheme().equals("https") || u.getScheme().equals("http")) || u.getHost() == null) throw new IllegalArgumentException();
+        } catch (Exception e) { throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_URL", "A safe http(s) URL is required for active courses", Map.of("url", "invalid")); }
+    }
+
     private void validate(CourseBody b, boolean active) {
         Map<String, String> f = new LinkedHashMap<>();
         if (b.title() == null || b.title().isBlank()) f.put("title", "required");
@@ -106,5 +113,33 @@ public class CatalogueController {
         Map<String, Object> out = Views.course(data.get().courses.get(id));
         audit.record(c, "COURSE_DEACTIVATED", "course", id, before, out);
         return out;
+    }
+
+    public record BulkBody(List<String> ids, String action) {}
+
+    /** Bulk catalogue status change. Active/inactive and suspended are independent flags. Per-item results; nothing is all-or-nothing. */
+    @PostMapping("/bulk")
+    public Map<String, Object> bulk(Caller c, @RequestBody BulkBody b) {
+        c.require("TRAINING");
+        if (b == null || b.ids() == null || b.ids().isEmpty() || b.ids().size() > 200) throw ApiException.invalid("VALIDATION_FAILED", "Between 1 and 200 course ids are required");
+        String action = b.action() == null ? "" : b.action().toUpperCase();
+        if (!List.of("ACTIVATE", "DEACTIVATE", "SUSPEND", "UNSUSPEND").contains(action)) throw ApiException.invalid("BAD_ACTION", "action must be ACTIVATE, DEACTIVATE, SUSPEND or UNSUSPEND");
+        List<Map<String, Object>> results = new ArrayList<>(); int ok = 0;
+        for (String id : new LinkedHashSet<>(b.ids())) {
+            Map<String, Object> r = new LinkedHashMap<>(); r.put("id", id);
+            Course x = data.get().courses.get(id);
+            if (x == null) { r.put("ok", false); r.put("code", "NOT_FOUND"); results.add(r); continue; }
+            try {
+                if (action.equals("ACTIVATE")) requireSafeUrl(x.url());
+                Map<String, Object> before = Views.course(x);
+                String set = switch (action) { case "ACTIVATE" -> "active = true"; case "DEACTIVATE" -> "active = false"; case "SUSPEND" -> "suspended = true"; default -> "suspended = false"; };
+                jdbc.update("update course set " + set + ", version = version + 1, updated_at = now() where course_id = ?", id);
+                data.invalidate();
+                audit.record(c, "COURSE_" + action, "course", id, before, Views.course(data.get().courses.get(id)));
+                r.put("ok", true); ok++;
+            } catch (ApiException e) { r.put("ok", false); r.put("code", e.code); r.put("message", e.getMessage()); }
+            results.add(r);
+        }
+        return Map.of("action", action, "changed", ok, "failed", results.size() - ok, "results", results);
     }
 }

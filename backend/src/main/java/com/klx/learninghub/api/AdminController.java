@@ -16,10 +16,10 @@ import java.util.*;
 @RequestMapping("/api/v1")
 public class AdminController {
     private final JdbcTemplate jdbc; private final TransactionTemplate tx; private final DataService data; private final ScopeService scope;
-    private final ComplianceEngine engine; private final NotificationService notes; private final AuditService audit;
+    private final ComplianceEngine engine; private final NotificationService notes; private final AuditService audit; private final TrendService trends;
 
-    public AdminController(JdbcTemplate jdbc, TransactionTemplate tx, DataService data, ScopeService scope, ComplianceEngine engine, NotificationService notes, AuditService audit) {
-        this.jdbc = jdbc; this.tx = tx; this.data = data; this.scope = scope; this.engine = engine; this.notes = notes; this.audit = audit;
+    public AdminController(JdbcTemplate jdbc, TransactionTemplate tx, DataService data, ScopeService scope, ComplianceEngine engine, NotificationService notes, AuditService audit, TrendService trends) {
+        this.jdbc = jdbc; this.tx = tx; this.data = data; this.scope = scope; this.engine = engine; this.notes = notes; this.audit = audit; this.trends = trends;
     }
 
     // ------------------------------------------------------------------ notifications
@@ -85,6 +85,52 @@ public class AdminController {
         m.put("warningCertDays", r.get("warning_cert_days")); m.put("initialDeadlineDays", r.get("initial_deadline_days")); m.put("reminderDays", r.get("reminder_days"));
         m.put("trainingApproverEmail", r.get("training_approver_email")); m.put("financeApproverEmail", r.get("finance_approver_email")); m.put("changedBy", r.get("changed_by")); m.put("changedAt", String.valueOf(r.get("changed_at")));
         return m;
+    }
+
+    // ------------------------------------------------------------------ configuration preview (diff + impact, nothing is saved)
+    private static final String[][] CFG_FIELDS = {{"referenceDate", "Reference date"}, {"intervalStart", "Interval start"}, {"intervalEnd", "Interval end"}, {"shortHours", "Short-training hours"},
+            {"warningShortDays", "Warning window, short (days)"}, {"warningLongDays", "Warning window, long (days)"}, {"warningCertDays", "Warning window, certifications (days)"},
+            {"initialDeadlineDays", "Initial deadline (days)"}, {"reminderDays", "Reminder interval (days)"}, {"trainingApproverEmail", "Training approver"}, {"financeApproverEmail", "Finance approver"}};
+
+    private static Map<String, Object> cfgMap(Config x) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("referenceDate", x.referenceDate().toString()); m.put("intervalStart", x.intervalStart().toString()); m.put("intervalEnd", x.intervalEnd().toString());
+        m.put("shortHours", x.shortHours().stripTrailingZeros().toPlainString()); m.put("warningShortDays", x.warnShort()); m.put("warningLongDays", x.warnLong()); m.put("warningCertDays", x.warnCert());
+        m.put("initialDeadlineDays", x.initialDeadlineDays()); m.put("reminderDays", x.reminderDays());
+        m.put("trainingApproverEmail", x.trainingApprover() == null ? "" : x.trainingApprover()); m.put("financeApproverEmail", x.financeApprover() == null ? "" : x.financeApprover());
+        return m;
+    }
+
+    @PostMapping("/configuration/preview")
+    public Map<String, Object> previewConfig(Caller c, @RequestBody Map<String, Object> b) {
+        c.require("TRAINING");
+        Snapshot s = data.get(); Config cur = s.config;
+        try {
+            Config n = new Config(cur.revision() + 1,
+                    b.containsKey("referenceDate") ? LocalDate.parse((String) b.get("referenceDate")) : cur.referenceDate(),
+                    b.containsKey("intervalStart") ? LocalDate.parse((String) b.get("intervalStart")) : cur.intervalStart(),
+                    b.containsKey("intervalEnd") ? LocalDate.parse((String) b.get("intervalEnd")) : cur.intervalEnd(),
+                    b.containsKey("shortHours") ? new java.math.BigDecimal(b.get("shortHours").toString()) : cur.shortHours(),
+                    b.containsKey("warningShortDays") ? ((Number) b.get("warningShortDays")).intValue() : cur.warnShort(),
+                    b.containsKey("warningLongDays") ? ((Number) b.get("warningLongDays")).intValue() : cur.warnLong(),
+                    b.containsKey("warningCertDays") ? ((Number) b.get("warningCertDays")).intValue() : cur.warnCert(),
+                    b.containsKey("initialDeadlineDays") ? ((Number) b.get("initialDeadlineDays")).intValue() : cur.initialDeadlineDays(), cur.atRiskCompliant(),
+                    b.containsKey("reminderDays") ? ((Number) b.get("reminderDays")).intValue() : cur.reminderDays(),
+                    b.containsKey("trainingApproverEmail") ? (String) b.get("trainingApproverEmail") : cur.trainingApprover(),
+                    b.containsKey("financeApproverEmail") ? (String) b.get("financeApproverEmail") : cur.financeApprover());
+            Map<String, String> f = new LinkedHashMap<>();
+            if (n.warnShort() < 0) f.put("warningShortDays", "must be >= 0"); if (n.warnLong() < 0) f.put("warningLongDays", "must be >= 0"); if (n.warnCert() < 0) f.put("warningCertDays", "must be >= 0");
+            if (n.initialDeadlineDays() < 0) f.put("initialDeadlineDays", "must be >= 0"); if (n.shortHours().signum() <= 0) f.put("shortHours", "must be > 0"); if (n.intervalStart().isAfter(n.intervalEnd())) f.put("intervalStart", "must not be after intervalEnd");
+            if (!f.isEmpty()) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "Configuration is invalid", f);
+            Map<String, Object> curV = cfgMap(cur), newV = cfgMap(n);
+            List<Map<String, Object>> diff = new ArrayList<>();
+            for (String[] fl : CFG_FIELDS) if (!String.valueOf(curV.get(fl[0])).equals(String.valueOf(newV.get(fl[0])))) diff.add(Map.of("field", fl[0], "label", fl[1], "from", curV.get(fl[0]), "to", newV.get(fl[0])));
+            Map<String, Object> out = new LinkedHashMap<>(trends.compare(s, s.withConfig(n), cur.referenceDate(), n.referenceDate()));
+            out.put("diff", diff); out.put("changed", !diff.isEmpty());
+            return out;
+        } catch (ApiException e) { throw e; } catch (ClassCastException | java.time.format.DateTimeParseException | NumberFormatException e) {
+            throw ApiException.bad("MALFORMED_REQUEST", "Invalid configuration value");
+        }
     }
 
     @PutMapping("/configuration")

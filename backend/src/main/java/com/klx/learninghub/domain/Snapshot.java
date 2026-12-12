@@ -41,4 +41,15 @@ public class Snapshot {
     public boolean isDirectReport(UUID mgr, UUID emp) { Emp e = employees.get(emp); return e != null && mgr.equals(e.managerId()); }
 
     public String key(LocalDate ref) { return config.revision() + ":" + ref; }
+
+    /** Read-only copy that shares the loaded data but evaluates compliance with another configuration (preview / what-if). */
+    public Snapshot withConfig(Config c) {
+        Snapshot n = new Snapshot(version);
+        n.config = c;
+        n.employees.putAll(employees); n.alias.putAll(alias); n.reports.putAll(reports); n.courses.putAll(courses); n.activities.addAll(activities);
+        n.assignments.addAll(assignments); n.requests.putAll(requests); n.certs.addAll(certs); n.structure.putAll(structure); n.piforGroupCodes.putAll(piforGroupCodes);
+        n.piforCourse.putAll(piforCourse); n.piforDays.putAll(piforDays); n.pathModules.addAll(pathModules); n.pathNames.putAll(pathNames); n.pathAssignments.addAll(pathAssignments);
+        n.access.addAll(access); n.graphDiagnostics.addAll(graphDiagnostics);
+        return n;
+    }
 }

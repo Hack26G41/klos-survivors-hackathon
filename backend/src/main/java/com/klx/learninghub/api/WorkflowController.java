@@ -17,10 +17,14 @@ import java.util.*;
 public class WorkflowController {
     private final DataService data; private final ScopeService scope; private final JdbcTemplate jdbc; private final TransactionTemplate tx;
     private final AuditService audit; private final NotificationService notes; private final Idempotency idem;
+    private final DelegationService delegations; private final SettingsService settings;
 
-    public WorkflowController(DataService data, ScopeService scope, JdbcTemplate jdbc, TransactionTemplate tx, AuditService audit, NotificationService notes, Idempotency idem) {
-        this.data = data; this.scope = scope; this.jdbc = jdbc; this.tx = tx; this.audit = audit; this.notes = notes; this.idem = idem;
+    public WorkflowController(DataService data, ScopeService scope, JdbcTemplate jdbc, TransactionTemplate tx, AuditService audit, NotificationService notes, Idempotency idem, DelegationService delegations, SettingsService settings) {
+        this.data = data; this.scope = scope; this.jdbc = jdbc; this.tx = tx; this.audit = audit; this.notes = notes; this.idem = idem; this.delegations = delegations; this.settings = settings;
     }
+
+    public static final String SLA_KEY = "approval_sla_days";
+    public int slaDays() { return Math.max(1, settings.getInt(SLA_KEY, 3)); }
 
     /** Requests visible to the caller. Finance sees only paid requests at or past the Finance stage, in minimal form. */
     private List<Request> visibleRequests(Caller c, Snapshot s) {
@@ -28,7 +32,7 @@ public class WorkflowController {
         for (Request r : s.requests.values()) {
             boolean ok = switch (c.role()) {
                 case "EMPLOYEE" -> r.employeeId().equals(c.employeeId());
-                case "MANAGER" -> s.isDirectReport(c.employeeId(), r.employeeId());
+                case "MANAGER" -> s.isDirectReport(c.employeeId(), r.employeeId()) || delegatedFor(c, r, s) != null;
                 case "TRAINING" -> true;
                 case "FINANCE" -> r.paid() && (("FINANCE".equals(r.stage())) || r.decisions().stream().anyMatch(d -> d.role().equals("FINANCE")));
                 default -> false;
@@ -48,7 +52,7 @@ public class WorkflowController {
             if (state != null && !state.equalsIgnoreCase(r.state())) continue;
             if (stage != null && !stage.equalsIgnoreCase(String.valueOf(r.stage()))) continue;
             if (Boolean.TRUE.equals(actionable) && !(c.role().equals(String.valueOf(r.stage())) && "PENDING".equals(r.state()))) continue;
-            rows.add(Views.request(r, s, c.is("FINANCE")));
+            rows.add(decorate(Views.request(r, s, c.is("FINANCE")), r, s, c));
         }
         rows.sort(Comparator.comparing((Map<String, Object> m) -> String.valueOf(m.get("requestDate"))).reversed().thenComparing(m -> String.valueOf(m.get("id"))));
         return Page.of(rows, page, size);
@@ -60,7 +64,7 @@ public class WorkflowController {
         Snapshot s = data.get();
         Request r = visibleRequests(c, s).stream().filter(x -> x.requestId().equals(id)).findFirst().orElse(null);
         if (r == null) { audit.deny(c, "READ_DENIED", "training_request", id); throw ApiException.notFound(); }
-        return Views.request(r, s, c.is("FINANCE"));
+        return decorate(Views.request(r, s, c.is("FINANCE")), r, s, c);
     }
 
     public record TrainingRequestBody(String courseId, String certificationId, BigDecimal costEur, BigDecimal durationHours, String justification, String costCenter) {}
@@ -96,8 +100,10 @@ public class WorkflowController {
                     rid, c.employeeId(), hasCourse ? b.courseId() : null, hasCert ? (certId != null ? certId : b.certificationId()) : null, s.config.referenceDate(), b.costEur(), b.durationHours(), b.justification().strip(), b.costCenter(), paid);
             audit.record(c, "REQUEST_SUBMITTED", "training_request", rid, null, Map.of("paid", paid, "costEur", b.costEur()));
             Emp e = s.emp(c.employeeId());
-            if (e != null && e.managerId() != null)
+            if (e != null && e.managerId() != null) {
                 notes.notify(e.managerId(), "MANAGER", "APPROVAL_STEP", "Approval needed: " + e.name(), "Request " + rid, "training_request", rid, "STEP:" + rid + ":MANAGER");
+                for (UUID dlg : delegations.activeDelegates(e.managerId())) notes.notify(dlg, "MANAGER", "APPROVAL_STEP", "Approval needed (delegated): " + e.name(), "Request " + rid, "training_request", rid, "STEP:" + rid + ":MANAGER:" + dlg);
+            }
         });
         data.invalidate();
         return Views.request(data.get().requests.get(rid), data.get(), false);
@@ -137,6 +143,10 @@ public class WorkflowController {
     private Map<String, Object> doDecide(Caller c, DecisionBody b) {
         if (b.requestId() == null || b.decision() == null || !(b.decision().equals("APPROVED") || b.decision().equals("REJECTED")))
             throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "requestId and decision (APPROVED|REJECTED) are required");
+        String reason = b.comment() == null ? null : b.comment().strip();
+        if (b.decision().equals("REJECTED") && (reason == null || reason.length() < 3))
+            throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "REASON_REQUIRED", "A reason is required when rejecting a request", Map.of("comment", "required"));
+        if (reason != null && reason.length() > 1000) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "The comment is limited to 1000 characters", Map.of("comment", "too_long"));
         Snapshot s = data.get();
         Request r = s.requests.get(b.requestId());
         if (r == null || !canDecideVisible(c, r, s)) { audit.deny(c, "DECISION_DENIED", "training_request", String.valueOf(b.requestId())); throw ApiException.notFound(); }
@@ -149,6 +159,7 @@ public class WorkflowController {
             Emp me = s.emp(c.employeeId());
             if (me == null || !configured.equalsIgnoreCase(String.valueOf(me.display()))) throw ApiException.forbidden();
         }
+        UUID onBehalf = delegatedFor(c, r, s);
         List<String> stages = r.paid() ? List.of("MANAGER", "TRAINING", "FINANCE") : List.of("MANAGER", "TRAINING");
         int idx = stages.indexOf(r.stage());
         String newState; String nextStage;
@@ -158,24 +169,163 @@ public class WorkflowController {
         tx.executeWithoutResult(st -> {
             int n = jdbc.update("update training_request set state = ?, current_stage = ?, version = version + 1 where request_id = ? and version = ? and state = 'PENDING'", newState, nextStage, r.requestId(), r.version());
             if (n == 0) throw ApiException.conflict("STALE_VERSION", "The request changed; reload and retry");
-            jdbc.update("insert into approval_decision(request_id, sequence, role, decision, decision_date, actor_employee_id, comment) values (?,?,?,?,?,?,?)",
-                    r.requestId(), r.decisions().size() + 1, c.role(), b.decision(), s.config.referenceDate(), c.employeeId(), b.comment());
-            audit.record(c, "REQUEST_" + b.decision(), "training_request", r.requestId(), Map.of("state", r.state(), "stage", r.stage()), Map.of("state", newState, "stage", String.valueOf(nextStage), "comment", String.valueOf(b.comment())));
+            jdbc.update("insert into approval_decision(request_id, sequence, role, decision, decision_date, actor_employee_id, comment, on_behalf_of) values (?,?,?,?,?,?,?,?)",
+                    r.requestId(), r.decisions().size() + 1, c.role(), b.decision(), s.config.referenceDate(), c.employeeId(), reason == null || reason.isEmpty() ? null : reason, onBehalf);
+            audit.record(c, "REQUEST_" + b.decision(), "training_request", r.requestId(), Map.of("state", r.state(), "stage", r.stage()), Map.of("state", newState, "stage", String.valueOf(nextStage), "comment", String.valueOf(reason), "onBehalfOf", String.valueOf(onBehalf)));
             String who = s.emp(r.employeeId()) == null ? "" : s.emp(r.employeeId()).name();
             if (nextStage != null) {
                 for (UUID u : usersWithRole(nextStage)) notes.notify(u, nextStage, "APPROVAL_STEP", "Approval needed: " + who, "Request " + r.requestId(), "training_request", r.requestId(), "STEP:" + r.requestId() + ":" + nextStage);
             }
             String type = newState.equals("APPROVED") ? "REQUEST_APPROVED" : newState.equals("REJECTED") ? "REQUEST_REJECTED" : "REQUEST_PROGRESS";
             String title = newState.equals("PENDING") ? c.role() + " approved your request " + r.requestId() : "Your request " + r.requestId() + " was " + newState.toLowerCase();
-            notes.notify(r.employeeId(), "EMPLOYEE", type, title, null, "training_request", r.requestId(), "DECISION:" + r.requestId() + ":" + (r.decisions().size() + 1));
+            notes.notify(r.employeeId(), "EMPLOYEE", type, title, newState.equals("REJECTED") ? "Reason: " + reason : null, "training_request", r.requestId(), "DECISION:" + r.requestId() + ":" + (r.decisions().size() + 1));
         });
         data.invalidate();
-        return Views.request(data.get().requests.get(r.requestId()), data.get(), c.is("FINANCE"));
+        Snapshot s2 = data.get();
+        return decorate(Views.request(s2.requests.get(r.requestId()), s2, c.is("FINANCE")), s2.requests.get(r.requestId()), s2, c);
+    }
+
+    // ------------------------------------------------------------------ SLA, decisions with reasons, delegation markers
+    public static long waitingDays(Request r, Snapshot s) {
+        if (!"PENDING".equals(r.state())) return 0;
+        java.time.LocalDate since = r.decisions().isEmpty() ? r.date() : r.decisions().get(r.decisions().size() - 1).date();
+        return since == null ? 0 : Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(since, s.config.referenceDate()));
+    }
+
+    private Map<String, Object> decorate(Map<String, Object> m, Request r, Snapshot s, Caller c) {
+        long w = waitingDays(r, s); int sla = slaDays();
+        m.put("waitingDays", w); m.put("slaDays", sla); m.put("escalated", "PENDING".equals(r.state()) && w >= sla);
+        UUID dl = delegatedFor(c, r, s);
+        m.put("delegated", dl != null);
+        if (dl != null && s.emp(dl) != null) m.put("onBehalfOf", s.emp(dl).name());
+        boolean minimal = c.is("FINANCE");
+        List<Map<String, Object>> ds = new ArrayList<>();
+        for (Decision d : r.decisions()) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("sequence", d.sequence()); x.put("role", d.role()); x.put("decision", d.decision()); x.put("date", String.valueOf(d.date())); if (!minimal || "FINANCE".equals(d.role())) x.put("comment", d.comment());
+            if (!minimal) {
+                x.put("actorName", d.actor() == null || s.emp(d.actor()) == null ? null : s.emp(d.actor()).name());
+                x.put("onBehalfOf", d.onBehalfOf() == null || s.emp(d.onBehalfOf()) == null ? null : s.emp(d.onBehalfOf()).name());
+            }
+            ds.add(x);
+        }
+        m.put("decisions", ds);
+        return m;
+    }
+
+    /** Scheduled/explicit escalation: notifies the next approver role about requests waiting longer than the SLA. Decision rights do not change. */
+    public int escalate() {
+        Snapshot s = data.get(); int sla = slaDays(), n = 0;
+        for (Request r : s.requests.values()) {
+            if (!"PENDING".equals(r.state()) || r.stage() == null || waitingDays(r, s) < sla) continue;
+            String next = switch (r.stage()) { case "MANAGER" -> "TRAINING"; case "TRAINING" -> r.paid() ? "FINANCE" : "TRAINING"; default -> "TRAINING"; };
+            String who = s.emp(r.employeeId()) == null ? "" : s.emp(r.employeeId()).name();
+            for (UUID u : usersWithRole(next))
+                n += notes.notify(u, next, "APPROVAL_ESCALATED", "Escalated: " + r.requestId() + " waiting " + waitingDays(r, s) + " days at " + r.stage(), who, "training_request", r.requestId(), "ESCALATE:" + r.requestId() + ":" + r.stage());
+        }
+        return n;
+    }
+
+    public record SlaBody(Integer days) {}
+
+    @GetMapping("/approvals/sla")
+    public Map<String, Object> sla(Caller c) { c.require("MANAGER", "TRAINING", "FINANCE"); return Map.of("days", slaDays()); }
+
+    @PutMapping("/approvals/sla")
+    public Map<String, Object> setSla(Caller c, @RequestBody SlaBody b) {
+        c.require("TRAINING");
+        if (b == null || b.days() == null || b.days() < 1 || b.days() > 60) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "days must be between 1 and 60", Map.of("days", "range"));
+        int before = slaDays(); settings.put(SLA_KEY, String.valueOf(b.days()), c.id());
+        audit.record(c, "SLA_CHANGED", "approval_sla", "days", Map.of("days", before), Map.of("days", b.days()));
+        return Map.of("days", b.days());
+    }
+
+    // ------------------------------------------------------------------ bulk approve (zero cost)
+    public record BulkDecision(List<String> requestIds) {}
+
+    @PostMapping("/approvals/bulk")
+    public Map<String, Object> bulkApprove(Caller c, @RequestBody BulkDecision b) {
+        c.require("MANAGER", "TRAINING", "FINANCE");
+        if (b == null || b.requestIds() == null || b.requestIds().isEmpty() || b.requestIds().size() > 100) throw ApiException.invalid("VALIDATION_FAILED", "Between 1 and 100 request ids are required");
+        List<Map<String, Object>> results = new ArrayList<>(); int ok = 0;
+        for (String id : new LinkedHashSet<>(b.requestIds())) {
+            Map<String, Object> r = new LinkedHashMap<>(); r.put("requestId", id);
+            try {
+                Request q = data.get().requests.get(id);
+                if (q == null || !canDecideVisible(c, q, data.get())) throw ApiException.notFound();
+                if (q.paid() || (q.cost() != null && q.cost().signum() != 0)) throw ApiException.invalid("NOT_ZERO_COST", "Only zero-cost requests can be approved in bulk");
+                doDecide(c, new DecisionBody(id, "APPROVED", q.version(), null));
+                r.put("ok", true); ok++;
+            } catch (ApiException e) { r.put("ok", false); r.put("code", e.code); r.put("message", e.getMessage()); }
+            catch (RuntimeException e) { r.put("ok", false); r.put("code", "INTERNAL"); r.put("message", "Could not process this request"); }
+            results.add(r);
+        }
+        audit.record(c, "REQUEST_BULK_APPROVED", "training_request", "bulk", null, Map.of("requested", b.requestIds().size(), "approved", ok));
+        return Map.of("approved", ok, "failed", results.size() - ok, "results", results);
+    }
+
+    // ------------------------------------------------------------------ comment thread
+    public record CommentBody(String body) {}
+
+    private Request visibleRequest(Caller c, String id) {
+        Snapshot s = data.get();
+        Request r = visibleRequests(c, s).stream().filter(x -> x.requestId().equals(id)).findFirst().orElse(null);
+        if (r == null) { audit.deny(c, "READ_DENIED", "training_request", id); throw ApiException.notFound(); }
+        return r;
+    }
+
+    @GetMapping("/training-requests/{id}/comments")
+    public List<Map<String, Object>> comments(Caller c, @PathVariable String id) {
+        c.require("EMPLOYEE", "MANAGER", "TRAINING", "FINANCE");
+        visibleRequest(c, id);
+        Snapshot s = data.get();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (var row : jdbc.queryForList("select id, author_employee_id, author_role, body, created_at from request_comment where request_id = ? order by created_at, id", id)) {
+            if (c.is("FINANCE") && !"FINANCE".equals(row.get("author_role"))) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", row.get("id")); m.put("role", row.get("author_role")); m.put("body", row.get("body")); m.put("createdAt", row.get("created_at").toString());
+            Emp a = s.emp((UUID) row.get("author_employee_id"));
+            m.put("author", c.is("FINANCE") && !"FINANCE".equals(row.get("author_role")) ? row.get("author_role") : (a == null ? null : a.name()));
+            m.put("mine", c.employeeId().equals(row.get("author_employee_id")));
+            out.add(m);
+        }
+        return out;
+    }
+
+    @PostMapping("/training-requests/{id}/comments")
+    public Map<String, Object> addComment(Caller c, @PathVariable String id, @RequestBody CommentBody b) {
+        c.require("EMPLOYEE", "MANAGER", "TRAINING", "FINANCE");
+        Request r = visibleRequest(c, id);
+        String body = b == null || b.body() == null ? "" : b.body().strip();
+        if (body.isEmpty() || body.length() > 1000) throw new ApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_FAILED", "A comment of 1 to 1000 characters is required", Map.of("body", body.isEmpty() ? "required" : "too_long"));
+        UUID cid = UUID.randomUUID();
+        Snapshot s = data.get(); Emp author = s.emp(c.employeeId());
+        tx.executeWithoutResult(st -> {
+            jdbc.update("insert into request_comment(id, request_id, author_employee_id, author_role, body) values (?,?,?,?,?)", cid, id, c.employeeId(), c.role(), body);
+            String title = "New comment on " + id + (author == null ? "" : " from " + author.name());
+            Set<UUID> to = new LinkedHashSet<>();
+            if (!c.employeeId().equals(r.employeeId())) notes.notify(r.employeeId(), "EMPLOYEE", "REQUEST_COMMENT", title, body.length() > 120 ? body.substring(0, 120) + "…" : body, "training_request", id, "COMMENT:" + cid);
+            Emp req = s.emp(r.employeeId());
+            if (r.stage() != null && "PENDING".equals(r.state())) {
+                if ("MANAGER".equals(r.stage()) && req != null && req.managerId() != null) { if (!req.managerId().equals(c.employeeId())) notes.notify(req.managerId(), "MANAGER", "REQUEST_COMMENT", title, null, "training_request", id, "COMMENT:" + cid); }
+                else if (!"MANAGER".equals(r.stage())) for (UUID u : usersWithRole(r.stage())) if (!u.equals(c.employeeId())) notes.notify(u, r.stage(), "REQUEST_COMMENT", title, null, "training_request", id, "COMMENT:" + cid);
+            }
+        });
+        audit.record(c, "REQUEST_COMMENTED", "training_request", id, null, Map.of("commentId", cid.toString(), "length", body.length()));
+        return Map.of("id", cid, "requestId", id);
+    }
+
+    /** Manager on whose behalf the caller may currently decide this request (null when none). */
+    private UUID delegatedFor(Caller c, Request r, Snapshot s) {
+        if (!c.is("MANAGER")) return null;
+        Emp e = s.emp(r.employeeId());
+        if (e == null || e.managerId() == null || e.managerId().equals(c.employeeId())) return null;
+        return delegations.delegatedManagers(c.employeeId()).contains(e.managerId()) ? e.managerId() : null;
     }
 
     private boolean canDecideVisible(Caller c, Request r, Snapshot s) {
         return switch (c.role()) {
-            case "MANAGER" -> s.isDirectReport(c.employeeId(), r.employeeId());
+            case "MANAGER" -> s.isDirectReport(c.employeeId(), r.employeeId()) || delegatedFor(c, r, s) != null;
             case "TRAINING" -> true;
             case "FINANCE" -> r.paid();
             default -> false;

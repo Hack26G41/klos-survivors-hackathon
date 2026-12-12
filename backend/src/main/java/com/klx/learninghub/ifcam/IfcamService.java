@@ -27,7 +27,10 @@ public class IfcamService {
     record Change(String id, String action, String field, String before, String after) {}
 
     @SuppressWarnings("unchecked")
-    public synchronized Map<String, Object> synchronize(Caller actor, LocalDate refOverride) {
+    public Map<String, Object> synchronize(Caller actor, LocalDate refOverride) { return synchronize(actor, refOverride, "MANUAL"); }
+
+    @SuppressWarnings("unchecked")
+    public synchronized Map<String, Object> synchronize(Caller actor, LocalDate refOverride, String trigger) {
         Snapshot s = data.get();
         LocalDate ref = refOverride == null ? s.config.referenceDate() : refOverride;
         List<String> cols = ImportService.directoryColumns();
@@ -138,8 +141,8 @@ public class IfcamService {
         UUID run = UUID.randomUUID();
         long added_ = changes.stream().filter(c -> c.action().equals("Added")).count(), mod = changes.stream().filter(c -> c.action().equals("Modified")).map(Change::id).distinct().count(), rem = changes.stream().filter(c -> c.action().equals("Removed")).count();
         tx.executeWithoutResult(st -> {
-            jdbc.update("insert into ifcam_run(id, reference_date, config_revision, actor, input_hash, status, rows_out, added, modified, removed, exceptions) values (?,?,?,?,?, 'COMPLETED', ?,?,?,?, ?::jsonb)",
-                    run, ref, s.config.revision(), actor == null ? "SYSTEM" : actor.id(), hash, finalRows.size(), (int) added_, (int) mod, (int) rem, Json.write(exceptions));
+            jdbc.update("insert into ifcam_run(id, reference_date, config_revision, actor, input_hash, status, rows_out, added, modified, removed, exceptions, trigger_kind) values (?,?,?,?,?, 'COMPLETED', ?,?,?,?, ?::jsonb, ?)",
+                    run, ref, s.config.revision(), actor == null ? "SYSTEM" : actor.id(), hash, finalRows.size(), (int) added_, (int) mod, (int) rem, Json.write(exceptions), trigger);
             List<Object[]> rows = new ArrayList<>(); int i = 0;
             for (var r : finalRows) rows.add(new Object[]{run, i++, r.get("ExternalId"), Json.write(r)});
             jdbc.batchUpdate("insert into ifcam_directory_record(run_id, ordinal, external_id, data) values (?,?,?,?::jsonb)", rows);
@@ -184,7 +187,7 @@ public class IfcamService {
     }
 
     public Map<String, Object> summary(UUID run, boolean replayed) {
-        var r = jdbc.queryForMap("select id, reference_date::text as \"referenceDate\", config_revision as \"configRevision\", created_at as \"createdAt\", status, rows_out as \"rows\", added, modified, removed, exceptions::text as exceptions from ifcam_run where id = ?", run);
+        var r = jdbc.queryForMap("select id, reference_date::text as \"referenceDate\", config_revision as \"configRevision\", created_at as \"createdAt\", trigger_kind as \"trigger\", status, rows_out as \"rows\", added, modified, removed, exceptions::text as exceptions from ifcam_run where id = ?", run);
         Map<String, Object> m = new LinkedHashMap<>(r);
         m.put("exceptions", Json.read((String) r.get("exceptions"), List.class)); m.put("replayed", replayed);
         return m;

@@ -6,7 +6,7 @@ const section = (role: 'EMPLOYEE' | 'MANAGER' | 'TRAINING' | 'FINANCE', path: st
   children: [{ path: '', pathMatch: 'full', redirectTo: home }, ...children],
 });
 const page = <T>(path: string, load: () => Promise<T>, title?: string) => ({ path, title: title ?? PAGE_TITLES[path.split('/')[0]], loadComponent: () => load() as never });
-const PAGE_TITLES: Record<string, string> = {'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History'};
+const PAGE_TITLES: Record<string, string> = {'plan': 'My plan', 'calendar': 'Calendar', 'heatmap': 'Team heatmap', 'delegations': 'Delegate approvals', 'trends': 'Compliance trend', 'budget': 'Budget', 'dashboard': 'Dashboard', 'training': 'My training', 'recommendations': 'Recommendations', 'catalogue': 'Catalogue', 'requests': 'Requests', 'certifications': 'Certifications', 'paths': 'Learning paths', 'access': 'Platform access', 'assistant': 'Assistant', 'reports': 'Reports', 'assignments': 'Assignments', 'approvals': 'Approvals', 'compliance': 'Compliance', 'analytics': 'Analytics', 'executive': 'Executive view', 'employees': 'Employees', 'imports': 'Imports', 'ifcam': 'IFCAM sync', 'configuration': 'Configuration', 'audit': 'Audit', 'history': 'History'};
 
 export const routes: Routes = [
   { path: 'login', title: 'Sign in', loadComponent: () => import('./pages/login').then((m) => m.Login) },
@@ -18,6 +18,9 @@ export const routes: Routes = [
     page('recommendations', () => import('./pages/employee').then((m) => m.Recommendations)),
     page('catalogue', () => import('./pages/catalogue').then((m) => m.Catalogue)),
     page('requests', () => import('./pages/employee').then((m) => m.Requests), 'My requests'),
+    page('requests/:id', () => import('./pages/approvals').then((m) => m.RequestDetail), 'Request'),
+    page('plan', () => import('./pages/plan').then((m) => m.MyPlan)),
+    page('calendar', () => import('./pages/plan').then((m) => m.CalendarPage)),
     page('certifications', () => import('./pages/employee').then((m) => m.Certifications)),
     page('paths', () => import('./pages/employee').then((m) => m.Paths)),
     page('access', () => import('./pages/employee').then((m) => m.Access)),
@@ -30,6 +33,10 @@ export const routes: Routes = [
     page('assignments', () => import('./pages/people').then((m) => m.Assignments)),
     page('recommendations', () => import('./pages/manager').then((m) => m.Recommend)),
     page('approvals', () => import('./pages/approvals').then((m) => m.Approvals)),
+    page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail), 'Request'),
+    page('heatmap', () => import('./pages/team').then((m) => m.Heatmap)),
+    page('delegations', () => import('./pages/team').then((m) => m.Delegations)),
+    page('trends', () => import('./pages/insights').then((m) => m.Trends)),
     page('compliance', () => import('./pages/lists').then((m) => m.Compliance)),
     page('analytics', () => import('./pages/lists').then((m) => m.Analytics)),
     page('assistant', () => import('./pages/assistant').then((m) => m.Assistant)),
@@ -47,6 +54,10 @@ export const routes: Routes = [
     page('certifications', () => import('./pages/employee').then((m) => m.Certifications)),
     page('paths', () => import('./pages/employee').then((m) => m.Paths)),
     page('approvals', () => import('./pages/approvals').then((m) => m.Approvals)),
+    page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail), 'Request'),
+    page('heatmap', () => import('./pages/team').then((m) => m.Heatmap)),
+    page('trends', () => import('./pages/insights').then((m) => m.Trends)),
+    page('budget', () => import('./pages/insights').then((m) => m.Budget)),
     page('reports', () => import('./pages/training').then((m) => m.Reports)),
     page('configuration', () => import('./pages/training').then((m) => m.Configuration)),
     page('audit', () => import('./pages/training').then((m) => m.Audit)),
@@ -54,7 +65,8 @@ export const routes: Routes = [
   ]),
   section('FINANCE', 'finance', 'approvals', [
     page('approvals', () => import('./pages/approvals').then((m) => m.Approvals)),
-    page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail)),
+    page('approvals/:id', () => import('./pages/approvals').then((m) => m.RequestDetail), 'Request'),
+    page('budget', () => import('./pages/insights').then((m) => m.Budget)),
     page('history', () => import('./pages/finance').then((m) => m.FinanceHistory)),
   ]),
   // Signed-out users are sent to /login; signed-in users see a real 404 page.

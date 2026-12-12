@@ -78,3 +78,8 @@ See [docs/CHANGELOG-phase-1.md](docs/CHANGELOG-phase-1.md) and the manual QA scr
 ## Phase 2 (improvements)
 
 See [docs/CHANGELOG-phase-2.md](docs/CHANGELOG-phase-2.md) for the per-item changes and the product-owner decisions. New: shareable list views (state in the URL), table tools (sort, columns, CSV, rows per page), Ctrl/Cmd+K search, a session expiry warning, sign-in rate limiting and audit filters with export. Sign-in rate limiting is in memory, keyed by login and client address (the last `X-Forwarded-For` entry when the peer is a private-network proxy).
+
+## Phase 3 (new features)
+
+See [docs/CHANGELOG-phase-3.md](docs/CHANGELOG-phase-3.md) for the items and the product-owner decisions. New: working notifications and scheduled reminders (email and Teams are optional and off by default: `KLX_MAIL_ENABLED`, `KLX_MAIL_FROM`, `KLX_TEAMS_WEBHOOK`; `klx.jobs.enabled` switches the schedulers), employee plan and calendar with ICS, team heatmap, delegation, approval SLA and comments, budget report, compliance trend and what-if, configuration impact preview, import dry run, IFCAM schedule and bulk catalogue actions. The scheduler assumes a single backend instance.
+

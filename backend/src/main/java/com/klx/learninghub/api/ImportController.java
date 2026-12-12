@@ -27,6 +27,13 @@ public class ImportController {
         return imports.importUpload(c, adapter, file.getOriginalFilename(), file.getBytes());
     }
 
+    /** Preview only: what would load, what would be rejected, with diagnostics. Nothing is committed. */
+    @PostMapping(value = "/dry-run", consumes = "multipart/form-data")
+    public Map<String, Object> dryRun(Caller c, @RequestParam String adapter, @RequestParam("file") MultipartFile file) throws IOException {
+        c.require("TRAINING");
+        return imports.dryRun(c, adapter, file.getOriginalFilename(), file.getBytes());
+    }
+
     /** Re-runs the whole baseline from the configured data directory (idempotent by file hash). */
     @PostMapping("/run")
     public List<Map<String, Object>> run(Caller c) { c.require("TRAINING"); return imports.runAll(c); }

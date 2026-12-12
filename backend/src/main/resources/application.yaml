@@ -51,6 +51,10 @@ klx:
     manager: adriana.ramos.01875@example.invalid
     training: pedro.almeida.luar.00030@example.invalid
     finance: pedro.almeida.luar.00030@example.invalid
+  notify:
+    teams-webhook: ${KLX_TEAMS_WEBHOOK:}
+    mail-from: ${KLX_MAIL_FROM:learning-hub@example.invalid}
+    mail-enabled: ${KLX_MAIL_ENABLED:false}
   ai:
     enabled: ${KLX_AI_ENABLED:true}
     timeout-seconds: 20

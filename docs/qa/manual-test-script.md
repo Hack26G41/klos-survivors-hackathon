@@ -24,3 +24,19 @@ Demo password: `Demo!2026`. Employee `adriana.esteves.00279@example.invalid`, Ma
 7. **Session.** Sign in, then in the database set the session to end in 100 seconds (`update user_session set expires_at = now() + interval '100 seconds' where revoked_at is null`) and reload. The warning counts down. "Stay signed in" closes it and shows a toast; the session lasts longer. Let another one run to zero: you are on the login page with "Your session expired".
 8. **Rate limiting.** On the login page enter a wrong password 6 times: the sixth says too many attempts. The right password for that login is also refused for 15 minutes. Another login still works.
 9. **Audit.** As Training open Audit. Outcome Denied: failed sign-ins show the login tried. Filter by role and action, set From after To (inline error). Hover a time: the tooltip shows the UTC instant and your timezone. Export CSV: only the filtered rows; the export itself appears in the audit log.
+
+## Phase 3: new features
+
+1. **Bell.** As Employee open the bell: unread count, items link to the right screen, "Mark all as read" clears the count, the email/Teams switch persists after reload.
+2. **Calendar and plan.** Employee > Calendar: deadlines in the month and agenda; Download .ics opens in a calendar app; create the subscription link, rotate it (old URL returns 404), revoke it. Employee > My plan shows assignments, enrolments and requests with status. On the dashboard click "Start this course" on an obligation: the course opens and the row becomes "Continue course".
+3. **Heatmap.** Manager > Team heatmap: each cell has colour, symbol and text. Filter by status, save the filter, reload and reapply it. Select two people > Assign course... > confirm; check their assignments. Nudge one person.
+4. **Remind all overdue.** Manager (or Training) > Remind all overdue...: preview lists recipients and "will be skipped"; Send; open the reminder log. Run it again: everyone is skipped as already reminded.
+5. **Delegation.** Manager > Delegate approvals: choose another manager and dates (past start and >90 days are refused). As the delegate, open the first manager's request: it says "on behalf of"; approve it; check Audit.
+6. **Approvals.** Reject without a reason: inline error. Reject with a reason: the requester sees it in Requests > Details. Post a comment on a request. Training > Approvals > SLA: set 1 day; old requests show ESCALATED. Select zero-cost requests > Approve selected.
+7. **Budget.** Training > Budget > Edit budgets; Finance > Budget shows budget, spent, forecast and used %. Export CSV opens in Excel with accents intact.
+8. **Trend and what-if.** Training > Trend: chart and table; Take a snapshot now adds a point. Configuration > "What if the reference date were..." shows counts without saving.
+9. **Configuration safety.** Change a threshold, Review changes: diff and impact appear, nothing saved; Cancel leaves the revision unchanged; Confirm and save creates a new revision.
+10. **Import dry run.** Imports > Preview (dry run) with a file: loaded/rejected counts and diagnostics; the database is unchanged (re-run and compare).
+11. **IFCAM schedule.** Enable, set a time two minutes ahead, wait: a SCHEDULED run appears in history and Next run moves to tomorrow.
+12. **Catalogue bulk.** Training > Catalogue: select courses > Suspend: Enrol/Request are disabled for them; Unsuspend; Deactivate / Activate. Suspended and Active are separate columns.
+

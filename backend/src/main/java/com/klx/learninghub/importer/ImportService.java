@@ -103,6 +103,39 @@ public class ImportService {
         } finally { Files.deleteIfExists(tmp); }
     }
 
+    /**
+     * Dry run: validates the allow-listed adapter/file name, runs the real loader inside a transaction that is always rolled back,
+     * and reports what would be loaded or rejected with diagnostics. Nothing is stored (no import job, no data change).
+     */
+    public synchronized Map<String, Object> dryRun(Caller actor, String adapterName, String originalName, byte[] bytes) throws IOException {
+        Adapter a = adapters().stream().filter(x -> x.name().equals(adapterName)).findFirst()
+                .orElseThrow(() -> ApiException.invalid("UNKNOWN_ADAPTER", "Unknown adapter " + adapterName));
+        if (bytes.length == 0 || bytes.length > 50 * 1024 * 1024) throw ApiException.invalid("BAD_FILE_SIZE", "File empty or larger than 50MB");
+        String expected = Paths.get(a.relPath()).getFileName().toString();
+        if (originalName == null || !originalName.equals(expected))
+            throw ApiException.invalid("FILENAME_NOT_ALLOWED", "Adapter " + adapterName + " expects the file name '" + expected + "'");
+        Path tmp = Files.createTempFile("klx-dry-", "-" + expected.replaceAll("[^A-Za-z0-9._-]", "_"));
+        try {
+            Files.write(tmp, bytes);
+            String hash = Sources.sha256(tmp);
+            boolean alreadyImported = !jdbc.queryForList("select 1 from import_job where adapter = ? and file_hash = ?", a.name(), hash).isEmpty();
+            Ctx c = new Ctx(a.name()); c.file = expected; String[] status = {"WOULD_COMPLETE"};
+            tx.executeWithoutResult(s -> {
+                try { a.loader().load(c, tmp); }
+                catch (Exception e) { status[0] = "WOULD_FAIL"; c.diag("FATAL", "ADAPTER_FAILED", null, 0, String.valueOf(e.getMessage()), null); }
+                s.setRollbackOnly();
+            });
+            List<Map<String, Object>> diags = new ArrayList<>();
+            for (Object[] d : c.diags) { if (diags.size() >= 200) break; Map<String, Object> m = new LinkedHashMap<>(); m.put("severity", d[1]); m.put("code", d[2]); m.put("field", d[3]); m.put("row", d[5]); m.put("message", d[6]); diags.add(m); }
+            Map<String, Integer> byCode = new TreeMap<>(); for (Object[] d : c.diags) byCode.merge(String.valueOf(d[2]), 1, Integer::sum);
+            audit.record(actor, "IMPORT_DRY_RUN", "import_job", a.name(), "OK", null, Map.of("adapter", a.name(), "read", c.read, "loaded", c.loaded, "rejected", c.rejected), expected);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("adapter", a.name()); m.put("dryRun", true); m.put("status", status[0]); m.put("rowsRead", c.read); m.put("rowsLoaded", c.loaded); m.put("rowsRejected", c.rejected);
+            m.put("alreadyImported", alreadyImported); m.put("diagnostics", diags); m.put("diagnosticsTotal", c.diags.size()); m.put("byCode", byCode); m.put("fileName", expected);
+            return m;
+        } finally { Files.deleteIfExists(tmp); }
+    }
+
     private Map<String, Object> runAdapter(Adapter a, Caller actor) {
         Path p = Paths.get(props.dataDir).resolve(a.relPath());
         if (!Files.exists(p)) {
@@ -381,8 +414,9 @@ public class ImportService {
                 var dur = Sources.dec(r.get("DurationHours")); var cost = Sources.dec(r.get("CostEUR"));
                 if (dur != null && dur.signum() < 0 || cost != null && cost.signum() < 0) { c.reject("NEGATIVE_VALUE", "DurationHours/CostEUR", r, "Negative amount"); continue; }
                 jdbc.update("insert into provider(code, name) values (?,?) on conflict do nothing", r.get("Provider"), r.get("Provider"));
-                jdbc.update("insert into course(course_id, provider, provider_content_id, title, category, duration_hours, cost_eur, active, external_url) values (?,?,?,?,?,?,?,?,?) on conflict (course_id) do nothing",
-                        r.get("CourseID"), r.get("Provider"), r.get("ProviderContentID"), r.get("Title"), r.get("Category"), dur, cost, Boolean.TRUE.equals(Sources.bool(r.get("Active"))), r.get("ExternalURL"));
+                jdbc.update("insert into course(course_id, provider, provider_content_id, title, category, duration_hours, cost_eur, active, external_url, suspended) values (?,?,?,?,?,?,?,?,?,?) on conflict (course_id) do nothing",
+                        r.get("CourseID"), r.get("Provider"), r.get("ProviderContentID"), r.get("Title"), r.get("Category"), dur, cost, Boolean.TRUE.equals(Sources.bool(r.get("Active"))), r.get("ExternalURL"),
+                        r.get("Title") != null && r.get("Title").strip().regionMatches(true, 0, "[Offre suspendue]", 0, 17));
                 c.loaded++;
             } catch (IllegalArgumentException | org.springframework.dao.DataIntegrityViolationException e) { c.reject("BAD_VALUE", null, r, e.getMessage()); }
         }

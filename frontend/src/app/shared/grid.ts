@@ -42,6 +42,14 @@ export function sortRows(rows: Row[], sort: string): Row[] {
   imports: [Table, Badge, Button, Checkbox, Select, DecimalPipe, DatePipe, NgTemplateOutlet, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (selectable()) {
+      <div class="selbar" role="group" [attr.aria-label]="tx('Row selection')">
+        <label class="selall"><input type="checkbox" [checked]="allSelected()" [indeterminate]="someSelected()" (change)="toggleAll($any($event.target).checked)" /> {{ tx('Select all on this page') }}</label>
+        <span class="tabular" aria-live="polite">{{ tx('{n} selected', { n: selected().length }) }}</span>
+        @if (selected().length > 0) { <button ui-button size="sm" variant="ghost" type="button" (click)="selected.set([])">{{ tx('Clear selection') }}</button> }
+        <ng-content select="[bulk]" />
+      </div>
+    }
     @if (tools()) {
       <div class="tools">
         @if (sortNote()) { <span class="note">{{ tx('Sorted within this page only.') }}</span> }
@@ -85,7 +93,9 @@ export function sortRows(rows: Row[], sort: string): Row[] {
       </div>
     }
     <ng-template #cell let-row let-key="key" let-value="value">
-      @if (key === '_actions') {
+      @if (key === '_select') {
+        <input type="checkbox" class="rowsel" [checked]="isSelected(row)" [attr.aria-label]="tx('Select row') + ' ' + rowLabel(row)" (change)="toggleRow(row, $any($event.target).checked)" />
+      } @else if (key === '_actions') {
         @if (actionsTpl(); as t) { <ng-container *ngTemplateOutlet="t; context: { $implicit: row }" /> }
       } @else {
         @switch (kindOf(key)) {
@@ -103,6 +113,9 @@ export function sortRows(rows: Row[], sort: string): Row[] {
     </ng-template>
   `,
   styles: `
+    .selbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 16px 0; font-size: 14px; }
+    .selall { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .rowsel, .selall input { width: 18px; height: 18px; accent-color: var(--brand); cursor: pointer; }
     .tools { display: flex; align-items: center; gap: 6px; padding: 8px 12px 0; }
     .grow { flex: 1; } .note { font-size: 12.5px; color: var(--ink-3); }
     .colmenu { position: relative; }
@@ -143,6 +156,25 @@ export class Grid {
   readonly clearFilters = output<void>();
   readonly emptyAction = output<void>();
   readonly actionsTpl = input<TemplateRef<{ $implicit: Row }> | null>(null);
+  /** Row selection: a checkbox per row and "select all on this page". `selected` holds the `rowKey` values of selected rows. */
+  readonly selectable = input(false);
+  readonly rowKey = input('id');
+  /** Optional row-label column used in each checkbox's accessible name. */
+  readonly rowLabelKey = input('');
+  readonly selected = model<string[]>([]);
+  protected rowId(r: Row): string { return String(r[this.rowKey()] ?? ''); }
+  protected rowLabel(r: Row): string { return String(r[this.rowLabelKey() || this.rowKey()] ?? ''); }
+  protected isSelected(r: Row): boolean { return this.selected().includes(this.rowId(r)); }
+  protected toggleRow(r: Row, on: boolean): void {
+    const id = this.rowId(r), cur = this.selected();
+    this.selected.set(on ? (cur.includes(id) ? cur : [...cur, id]) : cur.filter((x) => x !== id));
+  }
+  protected readonly allSelected = computed(() => this.rows().length > 0 && this.rows().every((r) => this.selected().includes(this.rowId(r))));
+  protected readonly someSelected = computed(() => !this.allSelected() && this.rows().some((r) => this.selected().includes(this.rowId(r))));
+  protected toggleAll(on: boolean): void {
+    const ids = this.rows().map((r) => this.rowId(r)), cur = this.selected();
+    this.selected.set(on ? [...new Set([...cur, ...ids])] : cur.filter((x) => !ids.includes(x)));
+  }
   protected readonly sizes = PAGE_SIZES;
   protected readonly sizeOptions = computed(() => PAGE_SIZES.map((n) => ({ value: '' + n, label: '' + n })));
   protected readonly colsOpen = signal(false);
@@ -172,6 +204,7 @@ export class Grid {
   protected readonly from = computed(() => (this.total() === 0 ? 0 : this.page() * this.size() + 1));
   protected readonly to = computed(() => Math.min(this.total(), (this.page() + 1) * this.size()));
   protected readonly tableCols = computed<TableColumn<Row>[]>(() => [
+    ...(this.selectable() ? [{ key: '_select', label: 'Select', sortable: false }] : []),
     ...this.cols().filter((c) => !this.hidden().has(c.key)).map((c) => ({ ...c, sortable: c.sortable !== false })),
     ...(this.actionsTpl() ? [{ key: '_actions', label: 'Actions', align: 'end' as const }] : []),
   ]);

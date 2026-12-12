@@ -9,7 +9,8 @@ import { Api, PageOf } from '../core/api';
 import { Query } from '../core/query';
 import { PageFrame } from '../shared/page';
 import { Grid, GridCol, Row } from '../shared/grid';
-import { Badge, Button, Input, Modal, Panel, Select } from '../ui';
+import { Badge, Button, Input, Modal, Panel, Select, Switch } from '../ui';
+import { Impact } from '../shared/impact';
 import { label, tone } from '../core/status';
 import { UrlState } from '../core/url-state';
 
@@ -18,7 +19,7 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
 /* ------------------------------------------------------------ Imports */
 @Component({
   selector: 'app-imports',
-  imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Select],
+  imports: [Tx, PageFrame, Panel, Grid, Button, Modal, Select, Badge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Imports" subtitle="Load source files in dependency order. Re-importing the same file is a no-op; rejected rows are listed as diagnostics." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -27,9 +28,22 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
         <div class="row up">
           <ui-select label="Source" [options]="adapterOptions()" [(value)]="adapter" />
           <label class="file"><span class="visually-hidden">File</span><input type="file" (change)="pick($event)" accept=".csv,.xlsx" /></label>
-          <button ui-button [disabled]="!file() || !adapter()" [loading]="uploading()" (click)="upload()">{{ 'Upload and import' | tx }}</button>
+          <button ui-button [disabled]="!file() || !adapter()" [loading]="previewing()" (click)="dryRun()">{{ 'Preview (dry run)' | tx }}</button>
+          <button ui-button variant="primary" [disabled]="!file() || !adapter()" [loading]="uploading()" (click)="upload()">{{ 'Upload and import' | tx }}</button>
         </div>
         @if (!file() || !adapter()) { <p class="muted">{{ 'Choose a source and a file to enable the upload.' | tx }}</p> }
+        @if (dry(); as r) {
+          <section class="dry" aria-live="polite" [attr.aria-label]="'Dry run result'">
+            <p><strong>{{ 'Nothing was saved.' | tx }}</strong> {{ r['adapter'] }} · {{ r['fileName'] }}
+              <ui-badge [tone]="r['status'] === 'WOULD_FAIL' ? 'danger' : 'success'">{{ r['status'] === 'WOULD_FAIL' ? ('Would fail' | tx) : ('Would complete' | tx) }}</ui-badge></p>
+            <p>{{ 'Rows read' | tx }}: <strong>{{ r['rowsRead'] }}</strong> · {{ 'Would load' | tx }}: <strong>{{ r['rowsLoaded'] }}</strong> · {{ 'Would reject' | tx }}: <strong>{{ r['rowsRejected'] }}</strong></p>
+            @if (r['alreadyImported']) { <p class="muted">{{ 'This exact file was already imported; uploading it again is a no-op.' | tx }}</p> }
+            @if ($any(r['diagnostics']).length) {
+              <app-grid [cols]="dryCols" [rows]="$any(r['diagnostics'])" caption="Dry run diagnostics" [tools]="false" [page]="0" [size]="200" [total]="0" />
+              @if (+$any(r['diagnosticsTotal']) > $any(r['diagnostics']).length) { <p class="muted">{{ 'Showing the first 200 diagnostics.' | tx }}</p> }
+            }
+          </section>
+        }
       </ui-panel>
       <ui-panel heading="Import runs" [flush]="true">
         <app-grid [cols]="cols" [rows]="q.data()?.items ?? []" caption="Import jobs" [actionsTpl]="act" [loading]="q.loading()" [exportRows]="exportAll" [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" />
@@ -40,7 +54,7 @@ const short = (v: unknown): string => { const s = v == null ? '' : String(v); re
       <app-grid [cols]="dCols" [rows]="d.data()?.items ?? []" caption="Diagnostics" emptyText="No diagnostics." [page]="0" [size]="100" [total]="0" />
     </ui-modal>
   `,
-  styles: `.up { align-items: flex-end; flex-wrap: wrap; } .muted { color: var(--ink-3); font-size: 13px; margin-top: 8px; }`,
+  styles: `.up { align-items: flex-end; flex-wrap: wrap; } .muted { color: var(--ink-3); font-size: 13px; margin-top: 8px; } .dry { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); } .dry p { margin: 4px 0; }`,
 })
 export class Imports {
   private readonly api = inject(Api); private readonly acts = inject(Act);
@@ -59,7 +73,15 @@ export class Imports {
   protected readonly adapterOptions = computed(() => [{ value: '', label: 'Select source…' }, ...(this.adapters.data() ?? []).map((a) => ({ value: a.adapter, label: a.adapter }))]);
   private readonly selId = signal('');
   protected readonly d = new Query<PageOf<Row>>(() => (this.selId() ? this.api.get<PageOf<Row>>(`/imports/${this.selId()}/diagnostics`, { size: 100 }) : of({ items: [], page: 0, size: 100, total: 0 })));
-  protected pick(e: Event): void { this.file.set((e.target as HTMLInputElement).files?.[0] ?? null); }
+  protected readonly previewing = signal(false); protected readonly dry = signal<Row | null>(null);
+  protected readonly dryCols: GridCol[] = [{ key: 'severity', label: 'Severity', kind: 'badge' }, { key: 'code', label: 'Code', kind: 'mono' }, { key: 'row', label: 'Row' }, { key: 'field', label: 'Field' }, { key: 'message', label: 'Message' }];
+  protected pick(e: Event): void { this.file.set((e.target as HTMLInputElement).files?.[0] ?? null); this.dry.set(null); }
+  /** Runs the real loader in a transaction the server always rolls back; shows loaded vs rejected rows and diagnostics. */
+  protected dryRun(): void {
+    const fd = new FormData(); fd.append('adapter', this.adapter()); fd.append('file', this.file()!);
+    this.previewing.set(true);
+    this.acts.run(this.api.upload<Row>('/imports/dry-run', fd), 'Dry run finished: nothing was saved', (r) => { this.previewing.set(false); this.dry.set(r); }, () => this.previewing.set(false));
+  }
   protected runAll(): void { this.running.set(true); this.acts.run(this.api.post('/imports/run'), 'Import run finished', () => { this.running.set(false); this.q.reload(); }, () => this.running.set(false)); }
   protected upload(): void {
     const fd = new FormData(); fd.append('adapter', this.adapter()); fd.append('file', this.file()!);
@@ -72,7 +94,7 @@ export class Imports {
 /* -------------------------------------------------------------- IFCAM */
 @Component({
   selector: 'app-ifcam',
-  imports: [Tx, PageFrame, Panel, Grid, Button, RouterLink, Input],
+  imports: [Tx, PageFrame, Panel, Grid, Button, RouterLink, Input, Switch, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="IFCAM synchronization" subtitle="Reconcile the previous IFCAM directory with HR. Produces the directory CSV and a Change Report." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -81,6 +103,19 @@ export class Imports {
           <ui-input label="Reference date (optional)" type="date" [(value)]="refDate" [error]="dateError()" />
           <button ui-button variant="primary" [loading]="busy()" (click)="run()">{{ 'Run synchronization' | tx }}</button>
         </div>
+      </ui-panel>
+      <ui-panel heading="Scheduled synchronization" subheading="Runs once a day at the chosen time (server time zone). Identical inputs reuse the existing run.">
+        @if (sched.data(); as sc) {
+          <div class="row up">
+            <ui-switch label="Run automatically" [value]="schedOn()" (valueChange)="schedOn.set($event)" />
+            <ui-input label="Time of day" type="text" placeholder="02:00" [(value)]="schedTime" [error]="schedError()" [hint]="'Time zone: ' + sc['timeZone']" />
+            <button ui-button variant="primary" (click)="saveSchedule()">{{ 'Save schedule' | tx }}</button>
+          </div>
+          <p class="muted">
+            @if (sc['enabled']) { {{ 'Next run' | tx }}: <strong>{{ sc['nextRun'] | date: 'yyyy-MM-dd HH:mm' }}</strong> } @else { {{ 'The schedule is off; no automatic run is planned.' | tx }} }
+            @if (sc['lastAttempt']; as la) { · {{ 'Last scheduled attempt' | tx }}: {{ la['at'] | date: 'yyyy-MM-dd HH:mm' }} — {{ la['status'] === 'OK' ? (la['replayed'] ? ('no change since the last run' | tx) : ('new run created' | tx)) : ('failed' | tx) }} }
+          </p>
+        }
       </ui-panel>
       <ui-panel heading="Runs" [flush]="true"><app-grid [cols]="cols" [rows]="rows()" caption="IFCAM synchronization runs" [actionsTpl]="act" emptyText="No runs yet." [page]="0" [size]="100" [total]="0" /></ui-panel>
     </app-page>
@@ -92,7 +127,7 @@ export class Imports {
       </div>
     </ng-template>
   `,
-  styles: `.up { align-items: flex-end; flex-wrap: wrap; }`,
+  styles: `.up { align-items: flex-end; flex-wrap: wrap; } .muted { color: var(--ink-3); font-size: 13.5px; margin-top: 10px; }`,
 })
 export class Ifcam {
   private readonly api = inject(Api); private readonly acts = inject(Act);
@@ -100,9 +135,17 @@ export class Ifcam {
   protected readonly cols: GridCol[] = [
     { key: 'createdAt', label: 'Run at', kind: 'date' }, { key: 'referenceDate', label: 'Reference date', kind: 'date' }, { key: 'status', label: 'Status', kind: 'badge' },
     { key: 'rows', label: 'Rows', kind: 'num', align: 'end' }, { key: 'added', label: 'Added', kind: 'num', align: 'end' }, { key: 'modified', label: 'Modified', kind: 'num', align: 'end' },
-    { key: 'removed', label: 'Removed', kind: 'num', align: 'end' }, { key: 'exceptionCount', label: 'Exceptions', kind: 'num', align: 'end' },
+    { key: 'removed', label: 'Removed', kind: 'num', align: 'end' }, { key: 'exceptionCount', label: 'Exceptions', kind: 'num', align: 'end' }, { key: 'trigger', label: 'Trigger', kind: 'badge' },
   ];
   protected readonly q = new Query(() => this.api.get<Row[]>('/ifcam/synchronizations'));
+  protected readonly sched = new Query(() => this.api.get<Record<string, any>>('/ifcam/schedule'));
+  protected readonly schedOn = signal(false); protected readonly schedTime = signal('02:00'); protected readonly schedError = signal('');
+  constructor() { effect(() => { const d = this.sched.data(); if (d) untracked(() => { this.schedOn.set(!!d['enabled']); this.schedTime.set(String(d['time'])); }); }); }
+  protected saveSchedule(): void {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(this.schedTime().trim())) { this.schedError.set('Use 24-hour time, for example 02:00.'); return; }
+    this.schedError.set('');
+    this.acts.run(this.api.put('/ifcam/schedule', { enabled: this.schedOn(), time: this.schedTime().trim() }), 'Schedule saved', () => this.sched.reload(), (_m, p) => this.schedError.set(p.fieldErrors?.['time'] ? 'Use 24-hour time, for example 02:00.' : ''));
+  }
   protected readonly rows = computed<Row[]>(() => (this.q.data() ?? []).map((r) => ({ ...r, exceptionCount: ((r['exceptions'] as unknown[]) ?? []).length })));
   protected readonly attempted = signal(false); protected readonly serverError = signal('');
   protected readonly dateError = computed(() => this.serverError() || (this.attempted() ? validateIfcamDate(this.refDate())['referenceDate'] ?? '' : ''));
@@ -154,7 +197,7 @@ export class IfcamChanges {
 /* -------------------------------------------------------- Configuration */
 @Component({
   selector: 'app-configuration',
-  imports: [Tx, PageFrame, Panel, Input, Button, Grid],
+  imports: [Tx, PageFrame, Panel, Input, Button, Grid, Modal, Impact],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-page title="Business configuration" subtitle="Changing a value creates a new revision and recalculates compliance. The IFCAM schema and approval stages are fixed." [loading]="q.loading()" [error]="q.error()" [hasData]="q.data() !== null" [retryable]="true" (retry)="q.reload()">
@@ -164,8 +207,21 @@ export class IfcamChanges {
             @for (k of fields; track k.key) {
               <ui-input [label]="k.label" [type]="k.type" [(value)]="form[k.key]" [error]="shown()[k.key] ?? ''" [hint]="k.hint ?? ''" />
             }
-            <div class="full row"><button ui-button variant="primary" type="submit" [loading]="busy()">{{ 'Save as new revision' | tx }}</button><button ui-button type="button" (click)="reset()">{{ 'Reset form' | tx }}</button></div>
+            <div class="full row"><button ui-button variant="primary" type="submit" [loading]="busy()">{{ 'Review changes' | tx }}</button><button ui-button type="button" (click)="reset()">{{ 'Reset form' | tx }}</button></div>
           </form>
+        </ui-panel>
+        <ui-panel heading="What if the reference date were…" subheading="Read-only preview. Nothing is saved and nobody is notified.">
+          <div class="row up">
+            <ui-input label="Date" type="date" [(value)]="whatIfDate" />
+            <button ui-button [disabled]="!whatIfDate()" [loading]="whatIfBusy()" (click)="runWhatIf()">{{ 'Preview' | tx }}</button>
+          </div>
+          @if (whatIf(); as w) { <app-impact [data]="w" beforeLabel="Reference date" afterLabel="That date" /> }
+        </ui-panel>
+        <ui-panel heading="Approval SLA" subheading="Requests waiting longer than this many days show an escalation badge and notify the next approver role.">
+          <div class="row up">
+            <ui-input label="Days" type="number" [(value)]="slaDays" [error]="slaError()" />
+            <button ui-button (click)="saveSla()">{{ 'Save SLA' | tx }}</button>
+          </div>
         </ui-panel>
         <ui-panel heading="Fixed contract" subheading="Not editable">
           <p><strong>Approval stages:</strong> {{ c['fixed'].approvalStages.join(' → ') }}</p>
@@ -174,8 +230,27 @@ export class IfcamChanges {
         <ui-panel heading="Revision history" [flush]="true"><app-grid [cols]="cols" [rows]="c['revisions']" caption="Configuration revisions" [page]="0" [size]="100" [total]="0" /></ui-panel>
       }
     </app-page>
+    <ui-modal [(open)]="reviewOpen" heading="Review configuration change" description="Nothing is saved until you confirm." width="680px">
+      @if (preview(); as p) {
+        @if (!p['changed']) { <p>{{ 'No values changed.' | tx }}</p> }
+        @else {
+          <h4>{{ 'Changes' | tx }}</h4>
+          <table class="diff"><caption class="visually-hidden">{{ 'Configuration differences' | tx }}</caption>
+            <thead><tr><th scope="col">{{ 'Setting' | tx }}</th><th scope="col">{{ 'Current' | tx }}</th><th scope="col">{{ 'New' | tx }}</th></tr></thead>
+            <tbody>@for (d of $any(p['diff']); track d.field) { <tr><th scope="row">{{ d.label }}</th><td>{{ d.from || '—' }}</td><td><strong>{{ d.to || '—' }}</strong></td></tr> }</tbody>
+          </table>
+          <h4>{{ 'Impact on compliance' | tx }}</h4>
+          <app-impact [data]="p" beforeLabel="Now" afterLabel="After change" />
+        }
+      }
+      <div footer>
+        <button ui-button variant="ghost" (click)="reviewOpen.set(false)">{{ 'Cancel' | tx }}</button>
+        <button ui-button variant="primary" [disabled]="!preview()?.['changed']" [loading]="busy()" (click)="confirm()">{{ 'Confirm and save new revision' | tx }}</button>
+      </div>
+    </ui-modal>
   `,
-  styles: `.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; } .full { grid-column: 1 / -1; } code { font-size: 12px; overflow-wrap: anywhere; }`,
+  styles: `.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; } .full { grid-column: 1 / -1; } code { font-size: 12px; overflow-wrap: anywhere; }
+    .up { align-items: flex-end; flex-wrap: wrap; } h4 { margin: 12px 0 6px; font-size: 14px; } .diff { border-collapse: collapse; width: 100%; font-size: 14px; } .diff th, .diff td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }`,
 })
 export class Configuration {
   private readonly api = inject(Api); private readonly acts = inject(Act);
@@ -197,9 +272,23 @@ export class Configuration {
     { key: 'warningCertDays', label: 'Warn cert', kind: 'num' }, { key: 'changedBy', label: 'Changed by' }, { key: 'changedAt', label: 'At' },
   ];
   protected readonly q = new Query(() => this.api.get<Record<string, any>>('/configuration'));
-  constructor() { effect(() => { const d = this.q.data(); if (d) untracked(() => this.fill(d['active'])); }); }
+  constructor() { effect(() => { const d = this.q.data(); if (d) untracked(() => this.fill(d['active'])); }); effect(() => { const d = this.sla.data(); if (d) untracked(() => this.slaDays.set(String(d.days))); }); }
   private fill(a: Record<string, unknown>): void { for (const f of this.fields) this.form[f.key].set(a[f.key] == null ? '' : String(a[f.key])); }
   protected reset(): void { const d = this.q.data(); if (d) this.fill(d['active']); }
+  protected readonly reviewOpen = signal(false); protected readonly preview = signal<Record<string, unknown> | null>(null); private pending: Record<string, unknown> | null = null;
+  protected readonly whatIfDate = signal(''); protected readonly whatIfBusy = signal(false); protected readonly whatIf = signal<Record<string, unknown> | null>(null);
+  protected readonly slaDays = signal(''); protected readonly slaError = signal('');
+  private readonly sla = new Query(() => this.api.get<{ days: number }>('/approvals/sla'));
+  protected runWhatIf(): void {
+    this.whatIfBusy.set(true);
+    this.api.get<Record<string, unknown>>('/compliance/what-if', { date: this.whatIfDate() }).subscribe({ next: (r) => { this.whatIf.set(r); this.whatIfBusy.set(false); }, error: () => { this.whatIfBusy.set(false); this.whatIf.set(null); this.slaError.set(''); } });
+  }
+  protected saveSla(): void {
+    const n = Number(this.slaDays());
+    if (!Number.isInteger(n) || n < 1 || n > 60) { this.slaError.set('Enter a whole number of days between 1 and 60.'); return; }
+    this.slaError.set('');
+    this.acts.run(this.api.put('/approvals/sla', { days: n }), 'SLA saved', () => this.sla.reload());
+  }
   protected save(): void {
     this.attempted.set(true); this.fe.set({});
     if (Object.keys(this.clientErrors()).length) return;      // blocked until valid
@@ -211,8 +300,15 @@ export class Configuration {
       else body[f.key] = v;
     }
     this.busy.set(true); this.fe.set({});
-    this.acts.run(this.api.put('/configuration', body), 'Configuration saved and compliance recalculated', () => { this.busy.set(false); this.attempted.set(false); this.q.reload(); },
+    // Review first: the server computes a diff and how many people and obligations would change status; nothing is saved yet.
+    this.acts.run(this.api.post<Record<string, unknown>>('/configuration/preview', body), 'Review the changes below', (p) => { this.busy.set(false); this.preview.set(p); this.pending = body; this.reviewOpen.set(true); },
       (_m, p) => { this.busy.set(false); this.fe.set(mapServerErrors(p.fieldErrors, this.fields.map((f) => f.key))); });
+  }
+  protected confirm(): void {
+    if (!this.pending) return;
+    this.busy.set(true);
+    this.acts.run(this.api.put('/configuration', this.pending), 'Configuration saved and compliance recalculated', () => { this.busy.set(false); this.reviewOpen.set(false); this.pending = null; this.attempted.set(false); this.q.reload(); },
+      (_m, p) => { this.busy.set(false); this.reviewOpen.set(false); this.fe.set(mapServerErrors(p.fieldErrors, this.fields.map((f) => f.key))); });
   }
 }
 

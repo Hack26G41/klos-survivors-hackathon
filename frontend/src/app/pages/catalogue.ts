@@ -24,11 +24,23 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
         <ui-checkbox label="Free only" [(value)]="freeOnly" />
       </div>
       <ui-panel [flush]="true">
-        <app-grid [cols]="cols" [rows]="rows()" caption="Courses" [actionsTpl]="act" [loading]="q.loading()" [exportRows]="exportAll"
+        <app-grid [cols]="gridCols()" [rows]="rows()" caption="Courses" [actionsTpl]="act" [loading]="q.loading()" [exportRows]="exportAll" [selectable]="isTraining()" rowKey="id" rowLabelKey="title" [(selected)]="selected"
           [filtered]="u.filtered(['page', 'size', 'sort'])" (clearFilters)="u.clear(['size', 'sort'])" [(sort)]="sort"
-          [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)" />
+          [page]="page()" [size]="size()" [total]="q.data()?.total ?? 0" (pageChange)="page.set($event)" [sizeable]="true" (sizeChange)="size.set($event)">
+          <div bulk class="row">
+            @for (a of bulkActions; track a.value) { <button ui-button size="sm" type="button" [disabled]="selected().length === 0" (click)="askBulk(a.value)">{{ a.label | tx }}</button> }
+          </div>
+        </app-grid>
       </ui-panel>
     </app-page>
+    <ui-modal [(open)]="bulkOpen" [heading]="bulkHeading()" description="Active and suspended are separate: a suspended course stays in the catalogue but cannot be enrolled in, requested, assigned or recommended.">
+      <p>{{ '{n} courses selected.' | tx: { n: selected().length } }}</p>
+      @if (bulkResult(); as r) { <ul class="res">@for (x of r; track x.id) { <li>{{ x.id }}: {{ x.ok ? ('done' | tx) : (x.message || x.code) }}</li> }</ul> }
+      <div footer>
+        <button ui-button variant="ghost" (click)="closeBulk()">{{ bulkResult() ? ('Close' | tx) : ('Cancel' | tx) }}</button>
+        @if (!bulkResult()) { <button ui-button variant="primary" [loading]="busy()" (click)="runBulk()">{{ 'Apply' | tx }}</button> }
+      </div>
+    </ui-modal>
     <ng-template #act let-r>
       <div class="row">
         @if (isEmployee()) {
@@ -38,6 +50,8 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
         @if (isTraining()) {
           <button ui-button size="sm" (click)="edit(r)">{{ 'Edit' | tx }}</button>
           @if (r['active']) { <button ui-button size="sm" variant="ghost" (click)="deactivate(r)">{{ 'Deactivate' | tx }}</button> }
+          @else { <button ui-button size="sm" variant="ghost" (click)="one(r, 'ACTIVATE')">{{ 'Activate' | tx }}</button> }
+          <button ui-button size="sm" variant="ghost" (click)="one(r, r['suspended'] ? 'UNSUSPEND' : 'SUSPEND')">{{ (r['suspended'] ? 'Unsuspend' : 'Suspend') | tx }}</button>
         }
       </div>
     </ng-template>
@@ -59,7 +73,7 @@ import { Button, Checkbox, Input, Modal, Panel, Select, Textarea } from '../ui';
       <div footer><button ui-button variant="ghost" (click)="editOpen.set(false)">{{ 'Cancel' | tx }}</button><button ui-button variant="primary" type="button" [loading]="busy()" (click)="save()">{{ 'Save' | tx }}</button></div>
     </ui-modal>
   `,
-  styles: `.filters { align-items: flex-end; flex-wrap: wrap; } .err { color: var(--danger); font-size: 12.5px; margin-top: -6px; }`,
+  styles: `.filters { align-items: flex-end; flex-wrap: wrap; } .err { color: var(--danger); font-size: 12.5px; margin-top: -6px; } .res { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }`,
 })
 export class Catalogue {
   private readonly api = inject(Api); private readonly auth = inject(Auth); private readonly acts = inject(Act);
@@ -79,6 +93,20 @@ export class Catalogue {
   private params() { return { q: this.search(), provider: this.provider(), free: this.freeOnly() || undefined }; }
   protected readonly q = new Query(() => this.api.get<PageOf<Row>>('/courses', { ...this.params(), page: this.page(), size: this.size() }));
   protected readonly exportAll = async () => (await this.api.fetchAll<Row>('/courses', this.params())).map((r) => ({ ...r, availability: r['suspended'] ? 'SUSPENDED' : r['active'] ? 'ACTIVE' : 'INACTIVE' }));
+  protected readonly gridCols = computed<GridCol[]>(() => (this.isTraining() ? [...this.cols, { key: 'active', label: 'Active flag', kind: 'bool' as const }, { key: 'suspended', label: 'Suspended flag', kind: 'bool' as const }] : this.cols));
+  protected readonly selected = signal<string[]>([]);
+  protected readonly bulkOpen = signal(false); protected readonly bulkAction = signal('SUSPEND');
+  protected readonly bulkResult = signal<{ id: string; ok: boolean; code?: string; message?: string }[] | null>(null);
+  protected readonly bulkActions = [{ value: 'ACTIVATE', label: 'Activate' }, { value: 'DEACTIVATE', label: 'Deactivate' }, { value: 'SUSPEND', label: 'Suspend' }, { value: 'UNSUSPEND', label: 'Unsuspend' }];
+  protected readonly bulkHeading = computed(() => `${this.bulkActions.find((a) => a.value === this.bulkAction())?.label ?? ''} selected courses`);
+  protected askBulk(a: string): void { this.bulkAction.set(a); this.bulkResult.set(null); this.bulkOpen.set(true); }
+  protected closeBulk(): void { this.bulkOpen.set(false); this.bulkResult.set(null); }
+  protected runBulk(): void {
+    this.busy.set(true);
+    this.acts.run(this.api.post<{ results: { id: string; ok: boolean; code?: string; message?: string }[] }>('/courses/bulk', { ids: this.selected(), action: this.bulkAction() }), 'Bulk change finished',
+      (r) => { this.busy.set(false); this.bulkResult.set(r.results); this.selected.set(this.selected().filter((id) => r.results.find((x) => x.id === id && !x.ok))); this.q.reload(); }, () => this.busy.set(false));
+  }
+  protected one(r: Row, action: string): void { this.acts.run(this.api.post('/courses/bulk', { ids: [r['id']], action }), 'Course updated', () => this.q.reload()); }
   protected orderable(r: Row): boolean { return !!r['active'] && !r['suspended']; }
   protected readonly busy = signal(false);
   protected readonly sel = signal<Row | null>(null);

@@ -60,9 +60,9 @@ class AssistantRulesTest {
     }
 
     @Test void item11_suspendedOffersAreNotOrderable() {
-        Course s = new Course("C1", "IFCAM", "X", "[Offre suspendue] Leadership 101", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, true, null, 1);
-        Course ok = new Course("C2", "IFCAM", "Y", "Leadership 101", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, true, null, 1);
-        Course off = new Course("C3", "IFCAM", "Z", "Old", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, false, null, 1);
+        Course s = new Course("C1", "IFCAM", "X", "[Offre suspendue] Leadership 101", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, true, null, 1, true);
+        Course ok = new Course("C2", "IFCAM", "Y", "Leadership 101", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, true, null, 1, false);
+        Course off = new Course("C3", "IFCAM", "Z", "Old", "Mgmt", BigDecimal.ONE, BigDecimal.ZERO, false, null, 1, false);
         assertTrue(s.suspended()); assertFalse(s.orderable());
         assertFalse(ok.suspended()); assertTrue(ok.orderable());
         assertFalse(off.orderable());
