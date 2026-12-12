@@ -62,6 +62,8 @@ activate() {
 }
 
 if ! activate; then
+  printf >&2 'The new application image failed its health check. Backend startup log:\n'
+  "${compose[@]}" logs --no-color --tail=120 backend >&2 || true
   if [[ -r "$active_release" ]]; then
     mapfile -t previous < "$active_release"
     if [[ "${previous[0]:-}" =~ $backend_pattern && "${previous[1]:-}" =~ $frontend_pattern ]]; then
