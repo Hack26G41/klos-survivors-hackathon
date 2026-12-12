@@ -92,4 +92,4 @@ jobs:
           docker tag klx-frontend:ci "klx-frontend:sha-$GITHUB_SHA"
           export KLX_BACKEND_IMAGE="klx-backend:sha-$GITHUB_SHA"
           export KLX_FRONTEND_IMAGE="klx-frontend:sha-$GITHUB_SHA"
-          bash infrastructure/azure/deploy.sh
+          bash "$GITHUB_WORKSPACE/infrastructure/azure/deploy.sh"
